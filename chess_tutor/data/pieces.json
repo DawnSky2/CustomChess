@@ -1,0 +1,28 @@
+{
+  "_설명": "기물 정의. 좌표는 [가로, 세로], 세로 +는 자기 쪽에서 앞(백은 위, 흑은 아래). sym: all=8방향 대칭, lr=좌우 대칭, none=그대로. mode: both=이동·잡기, move=이동만, capture=잡기만. leap=한 번에 뛰기(가로막혀도 됨), slide=막힐 때까지 미끄러지기(range로 최대 칸 수 제한), first=처음 움직일 때만.",
+  "K": {"name": "킹", "royal": true,
+        "moves": [{"leap": [[1, 0], [1, 1]], "sym": "all"}]},
+  "Q": {"name": "퀸",
+        "moves": [{"slide": [[1, 0], [1, 1]], "sym": "all"}]},
+  "R": {"name": "룩",
+        "moves": [{"slide": [[1, 0]], "sym": "all"}]},
+  "B": {"name": "비숍",
+        "moves": [{"slide": [[1, 1]], "sym": "all"}]},
+  "N": {"name": "나이트",
+        "moves": [{"leap": [[1, 2]], "sym": "all"}]},
+  "P": {"name": "폰", "pawn": true, "promote_to": ["Q", "R", "B", "N"],
+        "moves": [{"leap": [[0, 1]], "sym": "none", "mode": "move"},
+                  {"slide": [[0, 1]], "range": 2, "sym": "none", "mode": "move", "first": true},
+                  {"leap": [[1, 1]], "sym": "lr", "mode": "capture"}]},
+
+  "A": {"name": "대주교", "about": "비숍 + 나이트",
+        "moves": [{"slide": [[1, 1]], "sym": "all"}, {"leap": [[1, 2]], "sym": "all"}]},
+  "C": {"name": "재상", "about": "룩 + 나이트",
+        "moves": [{"slide": [[1, 0]], "sym": "all"}, {"leap": [[1, 2]], "sym": "all"}]},
+  "L": {"name": "낙타", "about": "(1, 3)으로 뛰는 나이트",
+        "moves": [{"leap": [[1, 3]], "sym": "all"}]},
+  "G": {"name": "근위병", "about": "킹처럼 한 칸씩, 왕이 아니라서 잡혀도 짐이 아님",
+        "moves": [{"leap": [[1, 0], [1, 1]], "sym": "all"}]},
+  "S": {"name": "궁수", "about": "앞으로 최대 3칸 미끄러지고, 대각선으로 한 칸 뛰기",
+        "moves": [{"slide": [[0, 1]], "range": 3, "sym": "none"}, {"leap": [[1, 1]], "sym": "all"}]}
+}
