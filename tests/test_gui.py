@@ -8,13 +8,13 @@ os.environ.setdefault('SDL_VIDEODRIVER', 'dummy')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import pygame  # noqa: E402
 
-from chess_tutor import gui, maker, pieces, tutor_ai  # noqa: E402
+from chess_tutor import gui, maker, pieces  # noqa: E402
 from chess_tutor.board import Board, parse_sq  # noqa: E402
 
 
-def center(name):
+def center(name, flip=False):
     s = parse_sq(name)
-    return (gui.BX + (s % 8) * gui.SQ + gui.SQ // 2, gui.BY + (7 - s // 8) * gui.SQ + gui.SQ // 2)
+    return gui.square_rect(s % 8, s // 8, flip).center
 
 
 def wait(app, limit=60):
@@ -31,7 +31,6 @@ def main(out='.'):
     pygame.init()
     screen = pygame.display.set_mode((gui.W, gui.H))
     app = gui.App(screen)
-    app.settings['use_ai'] = False
     assert app.mode == 'make' and not any(getattr(a, '__name__', '') == 'close_maker' for _, a in (app.draw() or app.buttons))
     press(app, 'open_place')                    # 시작: 제작 화면 → (기물 없이) 배치 → 게임 시작 = 공식 체스
     press(app, 'start_custom_game')
@@ -49,20 +48,23 @@ def main(out='.'):
         wait(app)
     app.draw()
     pygame.image.save(screen, os.path.join(out, 'gui_chat.png'))
-    for who, text, src in app.chat:
-        print(f'[{who}|{src}] {text}')
-    assert any(w == '봇' for w, _, _ in app.chat)
+    for who, text in app.chat:
+        print(f'[{who}] {text}')
+    assert any(w == '봇' for w, _ in app.chat)
+    answers = [t for w, t in app.chat if w == '강사']
+    assert not any(t.startswith('이렇게 물어보세요') for t in answers[2:]), '"왜?"에 도움말 대신 평가가 나와야 함'
     special_rules(app)
-    ai_after_basic(app)
     opening_question(app, screen, out)
     piece_maker(app, screen, out)
     placement(app, screen, out)
+    pvp(app, screen, out)
+    play_black(app, screen, out)
     print('ok')
 
 
 def play(app, a, b):
-    app.click(center(a))
-    app.click(center(b))
+    app.click(center(a, app.flipped()))
+    app.click(center(b, app.flipped()))
     wait(app)
 
 
@@ -71,9 +73,9 @@ def special_rules(app):
     app.board = Board.from_fen('r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1', app.types)
     play(app, 'e1', 'g1')
     assert app.board.sq[parse_sq('f1')].kind == 'R' and app.board.sq[parse_sq('g1')].kind == 'K'
-    assert any(w == '나' and '캐슬링' in t for w, t, _ in app.chat[-4:])
-    for who, text, src in app.chat[-4:]:
-        print(f'[{who}|{src}] {text}')
+    assert any(w == '나' and t == 'O-O' for w, t in app.chat[-4:])
+    for who, text in app.chat[-4:]:
+        print(f'[{who}] {text}')
     # 내 수로 게임이 끝나면 (봇이 안 둠) 무르기는 한 수만
     app.board = Board.from_fen('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', app.types)
     play(app, 'a1', 'a8')
@@ -86,50 +88,6 @@ def special_rules(app):
     assert '기물이 부족' in app.chat[-1][1]
     print('special rules in GUI: ok')
 
-
-
-def ai_after_basic(app):
-    """AI가 켜져 있으면: 기본 문장이 먼저 나오고 봇이 바로 두며, 몇 초 뒤 그 자리가 AI 문장으로 바뀜 (가짜 AI 서버, 6초)"""
-    import json
-    import threading
-    from http.server import BaseHTTPRequestHandler, HTTPServer
-
-    class Fake(BaseHTTPRequestHandler):
-        def log_message(self, *a):
-            pass
-
-        def reply(self, obj):
-            data = json.dumps(obj).encode()
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
-            self.end_headers()
-            self.wfile.write(data)
-
-        def do_GET(self):
-            self.reply({'models': [{'name': app.settings['ai_model']}]})
-
-        def do_POST(self):
-            self.rfile.read(int(self.headers['Content-Length']))
-            time.sleep(6.0)                     # 봇이 두는 것(약 1~2초)보다 확실히 늦게
-            self.reply({'message': {'content': '전개하는 좋은 수예요.'}, 'done_reason': 'stop'})
-
-    srv = HTTPServer(('127.0.0.1', 0), Fake)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    saved = tutor_ai.OLLAMA, app.settings['use_ai']
-    tutor_ai.OLLAMA, app.settings['use_ai'] = f'http://127.0.0.1:{srv.server_port}', True
-    app.new_game()
-    assert app.coach.tutor.status.startswith('AI:'), app.coach.tutor.status
-    play(app, 'g1', 'f3')                       # 봇까지 둘 때까지 기다림 (AI 문장은 아직)
-    assert any(src == gui.PENDING for _, _, src in app.chat) and app.board.turn == 'w'
-    t = time.time()
-    while any(src == gui.PENDING for _, _, src in app.chat) and time.time() - t < 20:
-        app.poll()
-        time.sleep(0.05)
-    assert any(src == 'ai' and text == '전개하는 좋은 수예요.' for _, text, src in app.chat), app.chat[-3:]
-    srv.shutdown()
-    tutor_ai.OLLAMA, app.settings['use_ai'] = saved
-    app.new_game()
-    print('AI after basic text: ok')
 
 
 def opening_question(app, screen, out):
@@ -155,7 +113,7 @@ def press(app, label):
 
 
 def piece_maker(app, screen, out):
-    """커스텀 버튼 → 칸 클릭으로 기물 만들기 → 저장 → 게임에 반영"""
+    """새 게임 버튼 → 칸 클릭으로 기물 만들기 → 저장 → 게임에 반영"""
     app.board = gui.Board('standard', app.types)
     press(app, 'open_maker')
     assert app.mode == 'make' and app.editing[1] == 'C1'
@@ -184,7 +142,7 @@ def piece_maker(app, screen, out):
 
 
 def placement(app, screen, out):
-    """기물 만들기 → 다음: 배치하기 → 칸 고르고 기물 놓기 → 게임 시작 → F5도 내 배치"""
+    """기물 만들기 → 다음: 배치하기 → 칸 고르고 기물 놓기 → 게임 시작 → 새 판도 내 배치"""
     press(app, 'open_maker')
     press(app, 'open_place')
     assert app.mode == 'place'
@@ -214,11 +172,82 @@ def placement(app, screen, out):
     pygame.image.save(screen, os.path.join(out, 'gui_custom_game.png'))
     play(app, 'b1', 'b3')                       # C1: 앞으로 2칸 뛰기 → 봇이 응수
     assert app.board.sq[parse_sq('b3')].kind == c1 and app.board.turn == 'w'
-    app.new_game()                              # F5: 내 배치 유지
+    app.new_game()                              # 새 판: 내 배치 유지
     assert app.board.variant_name == '내 배치'
     app.draw()
     assert not any(getattr(a, '__name__', '') == 'standard_game' for _, a in app.buttons)   # 공식 체스 토글 없음
     print('placement: ok')
+
+
+def pvp(app, screen, out):
+    """2인 대전: 봇 없이 번갈아 두기, 흑도 강사 평가, 잡은 점수, 무르기는 한 수씩"""
+    press(app, 'open_maker')
+    press(app, 'open_place')
+    app.reset_layout()
+    press(app, 'start_pvp_game')
+    assert app.mode == 'play' and app.pvp and app.board.variant_name == '표준 체스'
+    play(app, 'e2', 'e4')
+    assert app.board.turn == 'b' and not any(w == '봇' for w, _ in app.chat)
+    play(app, 'd7', 'd5')
+    assert app.board.turn == 'w' and any(w == '흑' for w, _ in app.chat)
+    assert app.chat[-1][0] == '강사' and app.chat[-1][1].startswith('흑 ')
+    play(app, 'e4', 'd5')
+    play(app, 'd8', 'd5')
+    pawn = app.coach.engine.values['P']
+    assert app.captured_points() == {'w': pawn, 'b': pawn}
+    app.draw()
+    pygame.image.save(screen, os.path.join(out, 'gui_pvp.png'))
+    press(app, 'undo')                          # [무르기] 버튼
+    assert app.board.turn == 'b' and len(app.board.history) == 3 and '흑의 수' in app.chat[-1][1]
+    assert app.captured_points() == {'w': pawn, 'b': 0.0}
+    app.board = Board.from_fen('6k1/8/8/8/8/8/r4PPP/6K1 b - - 0 1', app.types)
+    play(app, 'a2', 'a1')
+    assert '흑의 승리' in app.chat[-1][1] or any('흑의 승리' in t for _, t in app.chat[-3:])
+    app.new_game()
+    assert app.pvp
+    press(app, 'open_maker')                    # [새 게임] → 기물 제작 화면
+    assert app.mode == 'make'
+    press(app, 'close_maker')
+    assert app.mode == 'play' and not any(a.__name__ == 'undo' for _, a in app.buttons)   # 둔 수가 없으면 무르기 꺼짐
+    print('pvp: ok')
+    toggles(app, screen, out)
+
+
+def toggles(app, screen, out):
+    """패널의 자동 평가 스위치"""
+    app.draw()
+    press(app, 'toggle_explain')
+    assert not app.settings['auto_explain']
+    n = len(app.chat)
+    play(app, 'e2', 'e4')
+    assert len(app.chat) == n + 1 and app.chat[-1][0] == '백'      # 평가 없이 수만
+    press(app, 'toggle_explain')
+    assert app.settings['auto_explain']
+    app.draw()
+    pygame.image.save(screen, os.path.join(out, 'gui_toggles.png'))
+    print('toggles: ok')
+
+
+def play_black(app, screen, out):
+    """흑으로 봇전: 봇(백)이 먼저 두고, 판이 뒤집히고, 무르기는 내 수 + 봇 수"""
+    press(app, 'open_maker')
+    press(app, 'open_place')
+    app.reset_layout()
+    press(app, 'start_black_game')
+    wait(app)
+    assert app.player == 'b' and app.flipped() and len(app.board.history) == 1 and app.board.turn == 'b'
+    assert gui.square_at(center('e8', True), True) == (4, 7) and center('e8', True)[1] > center('e1', True)[1]
+    app.undo()
+    assert len(app.board.history) == 1                    # 봇의 첫 수만 있으면 무르지 않음
+    app.click(center('d7', True))
+    app.click(center('d5', True))
+    wait(app)
+    assert app.board.turn == 'b' and len(app.board.history) == 3 and any(w == '봇' for w, _ in app.chat)
+    app.draw()
+    pygame.image.save(screen, os.path.join(out, 'gui_black.png'))
+    app.undo()
+    assert app.board.turn == 'b' and len(app.board.history) == 1
+    print('play black: ok')
 
 
 if __name__ == '__main__':

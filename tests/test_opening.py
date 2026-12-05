@@ -5,7 +5,7 @@
 2. 아이디어 카드: 카드마다 데이터에 그 오프닝이 있는지, 카드 속 '<칸>의 <기물>' 표현이
    그 오프닝의 대표 수순이 끝난 판과 맞는지 (예: 'c4의 비숍' → 정말 c4에 비숍이 있는지)
 3. 알아보기: 이름, 다른 순서로 같은 국면(전치), 데이터에서 벗어남, 커스텀 배치
-4. 강사 연결: '무슨 오프닝이야?' 질문, 수 설명에 오프닝 한 줄, AI가 사실에 없는 오프닝 이름을 말하면 막기
+4. 강사 연결: '무슨 오프닝이야?' 질문, 수 설명의 오프닝 이름·오프닝 수순·아이디어 카드
 
 실행: python tests/test_opening.py
 """
@@ -20,7 +20,6 @@ from chess_tutor.explain import template  # noqa: E402
 from chess_tutor.opening import find_move, get_book, opening_text  # noqa: E402
 from chess_tutor.pieces import load_pieces  # noqa: E402
 from chess_tutor.settings import DEFAULTS  # noqa: E402
-from chess_tutor.tutor_ai import verify  # noqa: E402
 
 CLAIM = re.compile(r'([a-h][1-8])의 (폰|나이트|비숍|룩|퀸|킹)')
 failures = []
@@ -61,7 +60,7 @@ def data_and_cards(book):
 def identify(book):
     f = book.identify(play('e2e4 e7e5 g1f3 b8c6 f1c4'))
     check('Italian Game', f.get('name') == 'Italian Game' and f['name_ko'] == '이탈리안 게임' and f['status'] == 'in_book')
-    check('next moves from data', any('f8→c5' in n['move'] for n in f['next']), str(f['next'][:2]))
+    check('next moves from data', any(n['move'] == 'Bc5' for n in f['next']), str(f['next'][:2]))
     a = book.identify(play('g1f3 d7d5 d2d4'))
     b = book.identify(play('d2d4 d7d5 g1f3'))
     check('transposition gives same name', a['name'] == b['name'], a['name'])
@@ -83,42 +82,40 @@ def identify(book):
     check('custom layout has no opening', f['status'] == 'custom' and '커스텀' in opening_text(f))
 
 
-def coach_and_ai(book):
-    settings = dict(DEFAULTS, use_ai=False)
-    coach = Coach(load_pieces(custom=False), settings)
+def coach_answers(book):
+    coach = Coach(load_pieces(custom=False), DEFAULTS)
     b = play('e2e4 e7e5 g1f3 b8c6')
     check('intent', coach.intent('지금 무슨 오프닝이야?') == 'opening' and coach.intent('이 오프닝 왜 좋아?') == 'opening')
-    text, source = coach.ask('무슨 오프닝이야?', b)
-    check('opening answer', 'Bc4' not in text and source == 'basic', text.split('\n')[0])
+    text = coach.ask('무슨 오프닝이야?', b)
+    check('opening answer', text.startswith("지금 오프닝: King's Knight Opening") and 'Bc4 (Italian Game)' in text, text.split('\n')[0])
     m = find_move(b, 'f1c4')
     coach.explain_move(b, m)
-    check('move explanation names the opening', '오프닝: 이탈리안 게임 (Italian Game, C50)' in template(coach.last_facts))
+    text = template(coach.last_facts)
+    check('move explanation names the opening', '오프닝: 이탈리안 게임 (Italian Game, C50)' in text)
+    line = coach.last_facts['opening_line']
+    check('opening line: a named data line chosen by the engine', line['name'] and line['moves'][0].startswith('흑 ')
+          and f"{line['name'].replace(': ', ' · ')}: 백 Bc4 → {line['moves'][0]}" in text, str(line))
+    check('move explanation has the idea card and sources', '이탈리안 게임의 아이디어' in text and '출처: https://' in text)
+    check('no engine next-move plan inside the book', not any(p['type'] == 'next_move' for p in coach.last_facts['plan']))
     # 오프닝 단계에서는 오프닝 데이터의 수를 추천
     b = play('e2e4 e7e5')
-    check('hint after 1.e4 e5 is a book move (Nf3)', '나이트 g1→f3' in coach.ask('힌트', b)[0])
+    check('hint after 1.e4 e5 is a book move (Nf3)', '추천 수: Nf3' in coach.ask('힌트', b))
     text = coach.explain_move(b, find_move(b, 'g1f3'))
     check('2.Nf3 is a known opening move, no "better move"', '오프닝 데이터에 있는 수' in text and '더 좋은 수' not in text)
     text = coach.explain_move(b, find_move(b, 'a2a4'))
-    check('2.a4 is not in the data and the usual move is named', '데이터에 있는 수는 아니에요' in text and 'g1→f3' in text)
+    check('2.a4 is not in the data and the usual move is named', '데이터에 있는 수는 아니에요' in text and 'Nf3' in text)
     text = coach.explain_move(b, find_move(b, 'f2f4'))
     check("King's Gambit: known, with the engine's pawn loss stated", '킹스 갬빗' in text and '얕은 계산' in text)
     b = play('e2e4 e7e5 g1f3 b8c6 f1c4 f8c5')
     text = coach.explain_move(b, find_move(b, 'c4f7'))
     check('Jerome Gambit (gives a bishop): engine verdict kept', text.split(':')[1].strip().startswith('실수'))
-    facts = book.identify(play('e2e4 e7e5 g1f3 b8c6 f1c4'))
-    names = coach.tutor.names
-    good = '지금은 이탈리안 게임이에요. 백 비숍이 f7의 폰을 노려요.'
-    bad = '지금은 시실리안 디펜스예요. 백 비숍이 f7의 폰을 노려요.'
-    check('AI text with facts passes', verify(good, facts, names) == [], str(verify(good, facts, names)))
-    check('AI text with a made-up opening is rejected', any('시실리안' in p for p in verify(bad, facts, names)),
-          str(verify(bad, facts, names)))
 
 
 def main():
     book = get_book()
     data_and_cards(book)
     identify(book)
-    coach_and_ai(book)
+    coach_answers(book)
     assert not failures, failures
     print('ok')
 

@@ -8,8 +8,6 @@ DEFAULTS = {
     'bot_time': 1.5,           # 봇 한 수 시간 제한(초)
     'tutor_depth': 12,         # 강사 최대 탐색 깊이
     'tutor_time': 2.0,         # 강사 탐색 시간 제한(초)
-    'use_ai': True,            # AI(Ollama)로 문장 다듬기
-    'ai_model': 'qwen3:4b-instruct',   # Ollama 모델 이름
     'auto_explain': True,      # 내가 둘 때마다 자동 평가
 }
 

@@ -182,7 +182,7 @@ class Engine:
         b.ep, b.ep_victim, b.key, b.halfmove = undo
 
     def can_null(self, b):
-        """킹·폰 말고 다른 기물이 있을 때만 (추크추방 위험)"""
+        """킹·폰 말고 다른 기물이 있을 때만 (추크츠방 위험)"""
         types, sq = self.types, b.sq
         return any(not types[sq[s].kind].royal and not types[sq[s].kind].pawn for s in b.where[b.turn])
 

@@ -8,7 +8,6 @@ board.py — 체스판 상태와 규칙 (커스텀 기물 포함)
 import random
 from collections import namedtuple
 
-from chess_tutor.korean import j_ro
 from chess_tutor.pieces import load_pieces, load_variant
 
 Piece = namedtuple('Piece', 'color kind moved')
@@ -23,7 +22,7 @@ _Z = {}
 
 
 def zkey(s, p, matters):
-    """칸 s의 기물 p에 대한 조브리스트 난수 (움직였는지는 matters 기물만 구분)"""
+    """칸 s의 기물 p에 대한 조브리스트 난수 (움직였는지는 matters에 든 기물만 구분)"""
     k = (s, p.color, p.kind, p.moved and p.kind in matters)
     if k not in _Z:
         _Z[k] = _rng.getrandbits(64)
@@ -208,18 +207,42 @@ class Board:
         p = self.sq[s]
         return self.types[p.kind].name if p else ''
 
+    def letter(self, kind):
+        """기보용 기물 글자: 표준 기물은 K Q R B N, 커스텀 기물은 이름(C1)"""
+        return kind if kind in 'KQRBN' else self.types[kind].name
+
     def move_text(self, m):
-        """'나이트 g1→f3' 같은 표기"""
+        """표준 기보(SAN): Nf3, exd5, O-O, e8=Q, Qxf7#  (커스텀 기물: C1-e5, C1xe5)"""
         p = self.sq[m.frm]
-        name = self.types[p.kind].name if p else '?'
-        extra = ''
-        if m.promo:
-            extra = f' ({j_ro(self.types[m.promo].name)} 승진)'
-        elif m.flag == 'castle':
-            extra = ' (캐슬링)'
-        elif m.flag == 'ep':
-            extra = ' (앙파상)'
-        return f'{name} {sq_name(m.frm)}→{sq_name(m.to)}{extra}'
+        capture = self.sq[m.to] is not None or m.flag == 'ep'
+        if m.flag == 'castle':
+            text = 'O-O' if m.to % 8 > m.frm % 8 else 'O-O-O'
+        elif self.types[p.kind].pawn:
+            text = (FILES[m.frm % 8] + 'x' if capture else '') + sq_name(m.to)
+            if m.promo:
+                text += '=' + self.letter(m.promo)
+        else:
+            name = self.letter(p.kind)
+            sep = 'x' if capture else ('-' if p.kind not in 'KQRBN' else '')    # C1e5처럼 붙지 않게
+            text = name + self.disambiguation(m, p) + sep + sq_name(m.to)
+        self.push(m)
+        if self.in_check():
+            text += '+' if self.legal_moves() else '#'
+        self.pop()
+        return text
+
+    def disambiguation(self, m, p):
+        """같은 종류 기물이 같은 칸으로 갈 수 있으면 출발 칸의 열/줄/칸 (Nbd2, R1e2, Qh4e1)"""
+        if not any(self.sq[s].kind == p.kind for s in self.where[p.color] if s != m.frm):
+            return ''
+        others = [x.frm for x in self.legal_moves() if x.to == m.to and x.frm != m.frm and self.sq[x.frm].kind == p.kind]
+        if not others:
+            return ''
+        if all(o % 8 != m.frm % 8 for o in others):
+            return FILES[m.frm % 8]
+        if all(o // 8 != m.frm // 8 for o in others):
+            return str(m.frm // 8 + 1)
+        return sq_name(m.frm)
 
     # -- 수 만들기 -----------------------------------------------------------------
     def targets(self, s, captures_only=False):

@@ -134,12 +134,10 @@ class OpeningBook:
         out['title'] = title(out)
         return out
 
-    def names(self):
-        """모든 오프닝 이름 (AI 문장 검사용)"""
-        out = {name.split(':')[0].strip() for _, name, _, _ in self.rows}
-        for card in self.ideas.values():
-            out |= {part.strip(' ()') for part in card['ko'].replace('(', '|').split('|')}
-        return sorted(out)
+    def name_at(self, board):
+        """이 국면에 붙은 오프닝 이름, 없으면 None"""
+        found = self.named.get(board.key) if self.named else None
+        return found[1] if found else None
 
     def book_moves(self, board):
         """데이터에 있는 다음 수 → [(uci, 이름 또는 None)], 이어지는 줄이 많은 순"""
@@ -150,6 +148,35 @@ class OpeningBook:
         nexts = self.nexts.get(board.key, {})
         out = sorted(nexts.items(), key=lambda kv: -self.count.get(kv[1], 0))
         return [(uci, self.named[child][1] if child in self.named else None) for uci, child in out]
+
+    def main_line(self, board, plies=4):
+        """이어지는 줄이 가장 많은 수를 따라간 수순 → {'moves': ['흑 Nc6', ...], 'name': 마지막 이름, 'board': 끝 국면} 또는 None"""
+        if board.variant_name != STANDARD:
+            return None
+        if self.named is None:
+            self.build()
+        b = board.copy()
+        moves, name = [], None
+        for _ in range(plies):
+            nexts = self.nexts.get(b.key)
+            if not nexts:
+                break
+            uci, child = max(nexts.items(), key=lambda kv: self.count.get(kv[1], 0))
+            m = find_move(b, uci)
+            moves.append(('백 ' if b.turn == 'w' else '흑 ') + b.move_text(m))
+            b.push(m)
+            if child in self.named:
+                name = self.named[child][1]
+        return {'moves': moves, 'name': name, 'board': b} if moves else None
+
+    def idea_at(self, board):
+        """지금 국면이 아이디어 카드의 기준 국면이면 그 카드 (방금 그 오프닝에 들어온 경우), 아니면 None"""
+        if board.variant_name != STANDARD:
+            return None
+        if self.named is None:
+            self.build()
+        family = self.card_at.get(board.key)
+        return self.ideas[family] if family else None
 
     def next_moves(self, board, nexts, limit=4):
         """다음 수 목록 (이어지는 줄이 많은 순)"""
