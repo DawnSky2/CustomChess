@@ -14,7 +14,7 @@ from chess_tutor.explain import Explainer, reason_text, template
 from chess_tutor.tutor_ai import Tutor
 
 HELP = ('이렇게 물어보세요: "왜?" (방금 둔 수 평가) · "힌트" (지금 좋은 수) · "위협?" (상대가 노리는 것) · '
-        '"대주교는 어떻게 움직여?" · "기물 가치"')
+        '"나이트는 어떻게 움직여?" · "기물 가치"')
 
 
 class Coach:

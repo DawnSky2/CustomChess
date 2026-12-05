@@ -16,7 +16,7 @@ facts (딕셔너리)
 reason 종류
     checkmate        : 체크메이트를 만든다
     check            : 체크를 건다
-    captures         : 상대 기물을 잡는다 (piece, square, value)
+    captures         : 상대 기물을 잡는다 (piece, square, value, 앙파상이면 en_passant)
     fork             : 한 기물로 상대 기물 여러 개를 동시에 공격 (piece, square, targets)
     loses_material   : 수순대로 가면 내 기물을 잃는다 (piece, square, by, by_square, plies, net)
     falls_behind     : 잡히는 기물은 없지만 수순이 끝나면 재료 점수가 줄어든다 (net) — 예: 상대 폰 승진
@@ -26,11 +26,13 @@ reason 종류
     mate_in          : 내가 몇 수 뒤 체크메이트할 수 있다 (moves)
     (전술이 없는 조용한 수일 때)
     develops         : 뒷줄의 기물을 처음으로 꺼낸다 (piece)
+    castles          : 캐슬링 (king, king_to, partner, partner_to)
     center           : 가운데 네 칸(d4 e4 d5 e5) 중 하나로 간다 (square)
     activity         : 내 기물들이 공격하는 칸 수가 바뀐다 (before, after)
 """
-from chess_tutor.board import sq_name, other
+from chess_tutor.board import Z_EP, Z_TURN, other, sq_name
 from chess_tutor.engine import MATE, mate_in, side_name
+from chess_tutor.korean import has_batchim, j, j_ro
 
 VERDICT = [(0.3, 'good', '좋은 수'), (1.0, 'inaccuracy', '아쉬운 수'), (3.0, 'mistake', '실수'),
            (float('inf'), 'blunder', '큰 실수')]
@@ -54,19 +56,22 @@ class Explainer:
 
     def describe_capture(self, b, m):
         """m이 무엇을 잡는지 (판은 m을 두기 전 상태)"""
-        victim = b.sq[m.to]
+        at = b.ep_victim if m.flag == 'ep' else m.to      # 앙파상은 도착 칸이 아니라 옆 칸의 기물을 잡음
+        victim = b.sq[at]
         if victim is None:
             return None
-        return {'piece': b.types[victim.kind].name, 'square': sq_name(m.to),
-                'by': b.types[b.sq[m.frm].kind].name, 'by_square': sq_name(m.frm),
-                'value': self.engine.values[victim.kind]}
+        out = {'piece': b.types[victim.kind].name, 'square': sq_name(at),
+               'by': b.types[b.sq[m.frm].kind].name, 'by_square': sq_name(m.frm),
+               'value': self.engine.values[victim.kind]}
+        if m.flag == 'ep':
+            out['en_passant'] = True
+        return out
 
     def control(self, b, color):
         """color 쪽 기물들이 공격하는 칸의 수 (겹치면 한 번)"""
         out = set()
-        for s in range(64):
-            if b.sq[s] and b.sq[s].color == color:
-                out |= b.attacks(s)
+        for s in b.where[color]:
+            out |= b.attacks(s)
         return len(out)
 
     def fork_after(self, b, s):
@@ -98,6 +103,10 @@ class Explainer:
         quiet = []
         if not mover.moved and not t.pawn and not t.royal and m.frm // 8 == back:
             quiet.append({'type': 'develops', 'piece': t.name})
+        if m.flag == 'castle':
+            mid = (m.frm + m.to) // 2                    # 캐슬링 상대 기물은 킹이 지나간 칸에 옴
+            quiet.append({'type': 'castles', 'king': t.name, 'king_to': sq_name(m.to),
+                          'partner': b.piece_name(mid), 'partner_to': sq_name(mid)})
         if sq_name(m.to) in ('d4', 'e4', 'd5', 'e5'):
             quiet.append({'type': 'center', 'square': sq_name(m.to)})
         if abs(after - before) >= 3:
@@ -167,8 +176,13 @@ class Explainer:
 
     def threats(self, b):
         """지금 상대가 둘 차례라면 무엇을 노리는지 (상대의 최선의 수와 그 이유)"""
-        nb = b.copy()
+        nb = b.copy()                                    # 차례만 넘긴 가상의 국면: 해시도 맞춰 줌 (앙파상은 사라짐)
+        if nb.ep_capturable():
+            nb.key ^= Z_EP[nb.ep]
+        nb.ep = nb.ep_victim = None
         nb.turn = other(b.turn)
+        nb.key ^= Z_TURN
+        nb.keys[-1] = nb.key
         if not nb.legal_moves():
             return None
         analysis = self.engine.analyze(nb, depth=2)
@@ -180,33 +194,6 @@ class Explainer:
 # ----------------------------------------------------------------------------
 # 기본 문장 (AI 없이도 항상 사실만 말함)
 # ----------------------------------------------------------------------------
-DIGIT_BATCHIM = {'0': True, '1': True, '2': False, '3': True, '4': False, '5': False, '6': True, '7': True,
-                 '8': True, '9': False}
-
-
-def has_batchim(word):
-    """마지막 글자에 받침이 있는지 (한글은 유니코드 계산, 숫자는 읽는 소리로)"""
-    ch = word.strip()[-1]
-    if '가' <= ch <= '힣':
-        return (ord(ch) - ord('가')) % 28 != 0
-    if ch in DIGIT_BATCHIM:
-        return DIGIT_BATCHIM[ch]
-    return False
-
-
-def j(word, pair):
-    """조사 붙이기: j('퀸', '을를') → '퀸을', j('나이트', '이가') → '나이트가'"""
-    return word + (pair[0] if has_batchim(word) else pair[1])
-
-
-def j_ro(word):
-    """(으)로: 받침이 없거나 ㄹ받침이면 '로', 아니면 '으로'"""
-    ch = word.strip()[-1]
-    if '가' <= ch <= '힣' and (ord(ch) - ord('가')) % 28 == 8:     # ㄹ 받침
-        return word + '로'
-    return word + ('으로' if has_batchim(word) else '로')
-
-
 def reason_text(r):
     t = r['type']
     if t == 'checkmate':
@@ -214,7 +201,8 @@ def reason_text(r):
     if t == 'check':
         return '체크를 걸어요.'
     if t == 'captures':
-        return f'{r["square"]}의 {j(r["piece"], "을를")} 잡아요 (+{r["value"]:.1f}점).'
+        how = ' 앙파상으로' if r.get('en_passant') else ''
+        return f'{r["square"]}의 {j(r["piece"], "을를")}{how} 잡아요 (+{r["value"]:.1f}점).'
     if t == 'fork':
         names = ', '.join(f'{x["square"]}의 {x["piece"]}' for x in r['targets'])
         return f'{r["square"]}의 {j(r["piece"], "이가")} {j(names, "을를")} 동시에 공격해요 (포크).'
@@ -227,6 +215,9 @@ def reason_text(r):
         return f'{r["plies"]}수 뒤 {r["side"]} 폰이 {r["square"]}에서 {j_ro(r["piece"])} 승진해요.'
     if t == 'develops':
         return f'뒷줄의 {j(r["piece"], "을를")} 처음으로 꺼내요 (전개).'
+    if t == 'castles':
+        return (f'캐슬링해요: {j(r["king"], "은는")} {j_ro(r["king_to"])}, '
+                f'{j(r["partner"], "은는")} {j_ro(r["partner_to"])} 옮겨요.')
     if t == 'center':
         return f'가운데 칸 {r["square"]}를 차지해요.' if not has_batchim(r["square"]) else f'가운데 칸 {r["square"]}을 차지해요.'
     if t == 'activity':

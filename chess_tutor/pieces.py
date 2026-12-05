@@ -13,15 +13,20 @@ pieces.py — 기물 정의(data/pieces.json)를 읽어서 움직임 패턴으�
     세로(y) +는 '자기 쪽에서 앞'이라, 흑은 자동으로 뒤집힌다.
 
 기물 옵션
-    royal      : 이 기물이 잡히면(체크메이트) 진다 (킹)
-    pawn       : 마지막 줄에 닿으면 promote_to 중 하나로 승진
-    name/about : 강사 봇이 설명할 때 쓰는 이름·설명
+    royal          : 이 기물이 잡히면(체크메이트) 진다 (킹)
+    pawn           : 마지막 줄에 닿으면 promote_to 중 하나로 승진, 두 칸 전진 뒤 앙파상 대상, 50수 규칙의 '폰 이동'
+    castle         : 캐슬링을 할 수 있는 왕 (royal과 함께)
+    castle_partner : 캐슬링 상대가 될 수 있는 기물 (룩)
+    name           : 강사 봇이 설명할 때 쓰는 이름
+
+표준 기물은 data/pieces.json, 사용자가 만든 기물(C1, C2, ...)은 프로젝트 폴더의 custom_pieces.json (maker.py)
 """
 import json
 import os
 from dataclasses import dataclass, field
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
+CUSTOM_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'custom_pieces.json')
 
 
 @dataclass(frozen=True)
@@ -41,18 +46,18 @@ class PieceType:
     patterns: list
     royal: bool = False
     pawn: bool = False
+    castle: bool = False
+    castle_partner: bool = False
     promote_to: list = field(default_factory=list)
-    about: str = ''
 
     def describe(self):
         """사람이 읽는 움직임 설명 (강사 봇이 '이 기물은 어떻게 움직여?'에 답할 때)"""
-        if self.about:
-            return f'{self.name}: {self.about}'
         parts = []
         for p in self.patterns:
             how = '뛰기' if p.kind == 'leap' else ('미끄러지기' if p.range >= 8 else f'최대 {p.range}칸 미끄러지기')
             what = {'both': '', 'move': ' (이동만)', 'capture': ' (잡을 때만)'}[p.mode]
-            parts.append(f'({p.dx},{p.dy}) {how}{what}')
+            when = ' (처음에만)' if p.first else ''
+            parts.append(f'({p.dx},{p.dy}) {how}{what}{when}')
         return f'{self.name}: ' + ', '.join(dict.fromkeys(parts))
 
 
@@ -79,21 +84,22 @@ def parse_piece(letter, spec):
         rng = 1 if kind == 'leap' else int(m.get('range', 8))
         for dx, dy in expand(m[kind], m.get('sym', 'all')):
             patterns.append(Pattern(dx, dy, kind, rng, m.get('mode', 'both'), bool(m.get('first', False))))
-    return PieceType(letter, spec.get('name', letter), patterns, bool(spec.get('royal', False)),
-                     bool(spec.get('pawn', False)), list(spec.get('promote_to', [])), spec.get('about', ''))
+    return PieceType(letter=letter, name=spec.get('name', letter), patterns=patterns,
+                     royal=bool(spec.get('royal', False)), pawn=bool(spec.get('pawn', False)),
+                     castle=bool(spec.get('castle', False)), castle_partner=bool(spec.get('castle_partner', False)),
+                     promote_to=list(spec.get('promote_to', [])))
 
 
-def load_pieces(path=None):
-    """{글자: PieceType}"""
+def load_pieces(path=None, custom=True):
+    """{글자: PieceType}  표준 기물 + (custom이면) 사용자가 만든 기물"""
     with open(path or os.path.join(DATA, 'pieces.json'), 'r', encoding='utf-8') as f:
         raw = json.load(f)
+    if custom and os.path.exists(CUSTOM_PATH):
+        with open(CUSTOM_PATH, 'r', encoding='utf-8') as f:
+            raw.update(json.load(f))
     return {k: parse_piece(k, v) for k, v in raw.items() if not k.startswith('_')}
 
 
 def load_variant(name):
     with open(os.path.join(DATA, 'variants', f'{name}.json'), 'r', encoding='utf-8') as f:
         return json.load(f)
-
-
-def list_variants():
-    return sorted(os.path.splitext(f)[0] for f in os.listdir(os.path.join(DATA, 'variants')) if f.endswith('.json'))

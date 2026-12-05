@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from chess_tutor.board import Board, Move, parse_sq  # noqa: E402
 from chess_tutor.engine import Engine  # noqa: E402
 from chess_tutor.explain import Explainer, template  # noqa: E402
+from chess_tutor.pieces import load_pieces, parse_piece  # noqa: E402
 
 
 def play(b, moves):
@@ -19,7 +20,8 @@ def play(b, moves):
 def check(title, b, a, c, expect_types):
     e = Engine(b.types, depth=2)
     t = time.time()
-    f = Explainer(e).explain(b, Move(parse_sq(a), parse_sq(c)))
+    m = next(x for x in b.legal_moves() if x.frm == parse_sq(a) and x.to == parse_sq(c))  # 캐슬링·앙파상 표시가 붙은 수
+    f = Explainer(e).explain(b, m)
     types = {r['type'] for r in f['reasons']} | {'best:' + r['type'] for r in f['best_reasons']}
     ok = all(x in types for x in expect_types)
     print(f'--- {title} ({time.time() - t:.1f}s) {"OK" if ok else "FAIL"}  {sorted(types)}')
@@ -57,9 +59,31 @@ def main():
     b = Board({'rows': rows})
     check('fork', b, 'b5', 'c7', ['fork', 'check'])
 
-    # 5) 커스텀 기물: 대주교(비숍+나이트)로 공짜 퀸 잡기
+    # 4b) 캐슬링, 앙파상
+    b = Board.from_fen('r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 6 5')
+    f = check('castling', b, 'e1', 'g1', [])
+    assert any(r['type'] == 'castles' and r['partner_to'] == 'f1' for r in f['reasons'] + f['best_reasons']) \
+        or 'castles' in str(f)
+    b = Board.from_fen('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2')
+    f = check('en passant', b, 'e5', 'd6', ['captures'])
+    cap = next(r for r in f['reasons'] if r['type'] == 'captures')
+    assert cap['square'] == 'd5' and cap.get('en_passant'), cap
+
+    # 4c) '위협?': 차례만 넘긴 가상의 국면도 해시가 정확해야 함 (같은 국면 판정이 틀리지 않게)
+    b = Board.from_fen('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2')
+    e = Engine(b.types, depth=2)
+    seen = []
+    real = e.analyze
+    e.analyze = lambda nb, depth=None: (seen.append(nb.key == nb.compute_key()), real(nb, depth))[1]
+    Explainer(e).threats(b)
+    assert seen == [True], seen
+    print('--- threat position hash OK')
+
+    # 5) 커스텀 기물 C1(나이트처럼 뛰기)로 공짜 퀸 잡기
+    types = load_pieces(custom=False)
+    types['A'] = parse_piece('A', {'name': 'C1', 'moves': [{'leap': [[1, 2], [-1, 2]], 'sym': 'none'}]})
     rows = ['....k...', '........', '...q....', '........', '..A.....', '........', '........', '....K...']
-    b = Board({'rows': rows})
+    b = Board({'rows': rows}, types)
     check('custom piece capture', b, 'c4', 'd6', ['captures'])
     print('ok')
 

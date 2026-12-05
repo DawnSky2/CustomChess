@@ -4,7 +4,6 @@ import os
 
 PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'settings.json')
 DEFAULTS = {
-    'variant': 'standard',     # chess_tutor/data/variants/ 안의 파일 이름
     'bot_depth': 2,            # 봇이 몇 수 앞까지 보는지 (3이면 더 강하지만 느림)
     'tutor_depth': 2,          # 강사가 설명할 때 몇 수 앞까지 보는지
     'use_ai': True,            # 오픈소스 AI(Ollama)로 문장 다듬기
@@ -22,8 +21,3 @@ def load_settings():
         except (OSError, ValueError):
             pass
     return s
-
-
-def save_settings(s):
-    with open(PATH, 'w', encoding='utf-8') as f:
-        json.dump(s, f, ensure_ascii=False, indent=1)

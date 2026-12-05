@@ -37,7 +37,7 @@ def main():
     facts = {'side': '백', 'move': '퀸 d1→d4', 'verdict_text': '큰 실수', 'loss': 11.0,
              'reasons': [{'type': 'loses_material', 'piece': '퀸', 'square': 'd4', 'by': '폰', 'by_square': 'e5',
                           'plies': 1, 'net': -9.0}], 'best': '퀸 d1→h5'}
-    t = tutor_ai.Tutor(['킹', '퀸', '룩', '비숍', '나이트', '폰', '대주교'])
+    t = tutor_ai.Tutor(['킹', '퀸', '룩', '비숍', '나이트', '폰', 'C1'])
     print('status:', t.status)
     cases = [
         ('<think>음</think>퀸을 d4로 옮기면 바로 다음 수에 e5의 폰이 퀸을 잡아요. 9점이나 손해라서 큰 실수예요. '
