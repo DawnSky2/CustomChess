@@ -1,15 +1,9 @@
 """
-gui.py — 게임 화면: 왼쪽 체스판(나 = 백, 봇 = 흑), 오른쪽 강사 채팅
+gui.py — pygame 화면: 기물 제작 → 배치 → 게임(나 = 백, 봇 = 흑) + 강사 채팅
 
-조작
-    마우스: 내 기물 클릭 → 갈 수 있는 칸 표시 → 칸 클릭으로 두기 (승진은 첫 번째 후보, 보통 퀸)
-    채팅: 아래 입력칸에 질문을 쓰고 Enter (한글 입력 가능)
-    F1 힌트 · F2 위협 · Ctrl+Z 무르기(내 수와 봇 수) · F5 새 게임 · ESC 끝내기
-    [커스텀] 버튼: 기물 제작 화면 (maker.py) — 판에서 갈 수 있는 칸을 클릭해서 기물을 만든다
-                → [다음: 배치하기] 배치 화면 — 백 1~2줄, 흑 7~8줄의 칸을 골라 기물을 바꾸고 게임 시작
-
-무거운 계산(강사 평가, 봇의 수)은 뒤에서 따로 돌려서 화면이 멈추지 않게 한다 (threading + queue).
-화면은 1초에 60번 다시 그리므로, 글자 그림·줄바꿈·게임 상태(체크, 끝났는지)는 한 번 계산해 두고 다시 쓴다.
+조작: 기물 클릭 → 칸 클릭으로 두기, 채팅 입력 후 Enter
+      F1 힌트 · F2 위협 · F3 오프닝 · Ctrl+Z 무르기 · F5 새 게임 · ESC 끝내기
+강사 평가·봇 계산은 작업 스레드, AI 문장은 별도 스레드에서 처리한다 (화면 멈춤 방지).
 """
 import queue
 import threading
@@ -33,6 +27,7 @@ BG, TEXT, SUB = (24, 26, 34), (235, 235, 240), (150, 155, 170)
 HIL, MOVE_DOT, LAST = (246, 214, 92), (40, 40, 40), (205, 210, 120)
 GLYPH = {'K': '♚', 'Q': '♛', 'R': '♜', 'B': '♝', 'N': '♞', 'P': '♟'}
 SOURCE_COLOR = {'ai': (120, 200, 255), 'basic': (190, 190, 200)}
+PENDING = 'AI 문장 만드는 중...'                        # AI 문장 대기 중 표시
 LEAP_COLOR, SLIDE_COLOR = (70, 170, 90), (70, 120, 220)
 BUTTON, BUTTON_TEXT = (60, 66, 86), (235, 235, 240)
 
@@ -76,27 +71,35 @@ class App:
         self.f_title = font(22)
         self.f_piece = font(22)
         self.f_glyph = pygame.font.SysFont('segoeuisymbol,dejavusans,notosanssymbols2', 62)
-        self.has_glyphs = self.f_glyph.size(GLYPH['K'])[0] > 10      # 체스 기호 글꼴이 없으면 동그라미로
+        self.has_glyphs = self.f_glyph.size(GLYPH['K'])[0] > 10      # 체스 기호 글꼴 지원 여부
         self.types = load_pieces()
         self.jobs = queue.Queue()
         self.results = queue.Queue()
+        self.ai_jobs = queue.Queue()                     # AI 문장 작업 큐
+        self.game_no = 0                                 # 이전 게임의 AI 결과 무시용 번호
         threading.Thread(target=self.worker, daemon=True).start()
+        threading.Thread(target=self.ai_worker, daemon=True).start()
         self.mode = 'play'                 # 'play' 게임 / 'make' 기물 제작 / 'place' 배치
-        self.layout = None                 # 내 배치 (None이면 공식 체스). 프로그램을 끄면 사라짐
-        self.buttons = []                  # (영역, 할 일) — 그릴 때마다 새로 만듦
+        self.layout = None                 # 내 배치 (None이면 공식 체스)
+        self.buttons = []                  # (영역, 할 일), 매 프레임 새로 만듦
         self.text_cache = {}               # (글꼴, 글자, 색) → 그림
         self.wrap_cache = {}               # (글자, 폭) → 줄바꿈한 줄들
         self.state_cache = (None, None)    # (판 상태, (체크인지, 결과))
-        pygame.key.set_text_input_rect(pygame.Rect(PANEL_X, H - 96, W - PANEL_X - 20, 40))   # 한글 입력 후보 창 위치
+        pygame.key.set_text_input_rect(pygame.Rect(PANEL_X, H - 96, W - PANEL_X - 20, 40))   # IME 후보 창 위치
+        self.started = False               # 첫 게임 시작 여부
         self.new_game()
+        self.open_maker()
+        self.maker_msg = ('먼저 커스텀 기물을 만들어 보세요. 만들지 않고 [다음: 배치하기]로 넘어가면 '
+                          '공식 체스 기물로 배치할 수 있어요.')
 
     # -- 게임 -------------------------------------------------------------------
     def new_game(self):
         if self.layout:
             self.board = Board({'name': '내 배치', 'rows': self.layout}, self.types)
         else:
-            self.board = Board('standard', self.types)    # 처음은 항상 공식 체스
+            self.board = Board('standard', self.types)
         self.coach = Coach(self.types, self.settings)
+        self.game_no += 1
         self.selected = None
         self.targets = []
         self.busy = False
@@ -113,7 +116,7 @@ class App:
         key = (id(f), s, color)
         surf = self.text_cache.get(key)
         if surf is None:
-            if len(self.text_cache) > 3000:            # 입력칸처럼 계속 바뀌는 글자로 끝없이 커지지 않게
+            if len(self.text_cache) > 3000:            # 캐시 크기 제한
                 self.text_cache.clear()
             surf = self.text_cache[key] = f.render(s, True, color)
         return surf
@@ -125,7 +128,7 @@ class App:
         return self.wrap_cache[key]
 
     def game_state(self):
-        """(체크인지, outcome) — 판이 바뀔 때만 다시 계산 (outcome은 둘 수 있는 수를 모두 만들어 봐서 무거움)"""
+        """(체크 여부, outcome), 판이 바뀔 때만 다시 계산"""
         b = self.board
         key = (id(b), tuple(b.keys), b.halfmove, b.turn)
         if self.state_cache[0] != key:
@@ -144,16 +147,31 @@ class App:
                 if kind == 'move':
                     before, move = args
                     if self.settings['auto_explain']:
-                        self.results.put(('say', self.coach.on_player_move(before, move)))
+                        basic = self.coach.explain_move(before, move)
+                        if self.coach.tutor.status.startswith('AI:'):     # AI 문장은 나중에 교체
+                            self.results.put(('say_pending', (basic, self.game_no)))
+                            self.ai_jobs.put((self.game_no, self.coach, self.coach.last_facts, basic))
+                        else:
+                            self.results.put(('say', (basic, 'basic')))
                     after = before.copy()
                     after.push(move)
                     if after.outcome() is None:
                         self.results.put(('bot', self.coach.bot_move(after)))
                 elif kind == 'ask':
                     self.results.put(('say', self.coach.ask(*args)))
-            except Exception as e:                       # 계산 오류가 나도 화면은 계속
+            except Exception as e:                       # 계산 오류 시 메시지로 표시
                 self.results.put(('say', (f'계산 중 오류: {e.__class__.__name__}: {e}', 'basic')))
             self.results.put(('done', None))
+
+    def ai_worker(self):
+        """AI 문장 만들기 → 결과는 ('polished', (게임 번호, 기본 문장, 문장, 출처))"""
+        while True:
+            game_no, coach, facts, basic = self.ai_jobs.get()
+            try:
+                text, source = coach.polish(facts, basic)
+            except Exception as e:
+                text, source = basic, f'basic (AI 오류: {e.__class__.__name__})'
+            self.results.put(('polished', (game_no, basic, text, source)))
 
     def submit(self, kind, args):
         self.busy = True
@@ -165,6 +183,17 @@ class App:
             if kind == 'say':
                 text, source = val
                 self.say(text, source)
+            elif kind == 'say_pending':
+                text, game_no = val
+                if game_no == self.game_no:
+                    self.say(text, PENDING)
+            elif kind == 'polished':
+                game_no, basic, text, source = val
+                for i in range(len(self.chat) - 1, -1, -1):       # 기본 문장을 AI 문장으로 교체
+                    who, old, src = self.chat[i]
+                    if game_no == self.game_no and src == PENDING and old == basic:
+                        self.chat[i] = (who, text, source)
+                        break
             elif kind == 'bot' and val is not None:
                 text = self.board.move_text(val)
                 self.board.push(val)
@@ -219,7 +248,7 @@ class App:
     def undo(self):
         if self.busy or not self.board.history:
             return
-        n = 1 if self.board.turn == 'b' else 2           # 내 수로 게임이 끝나 봇이 안 뒀으면 한 수만
+        n = 1 if self.board.turn == 'b' else 2           # 봇이 안 뒀으면 한 수만 무르기
         if len(self.board.history) < n:
             return
         for _ in range(n):
@@ -310,14 +339,12 @@ class App:
         s.blit(self.text(self.f_title, f'강사 · {self.board.variant_name}', TEXT), (x0, 12))
         if not self.busy:
             self.button(W - 130, 10, '커스텀', self.open_maker, w=110)
-            if self.layout:
-                self.button(W - 270, 10, '공식 체스로', self.standard_game, w=130)
         st = self.coach.tutor.status
         s.blit(self.text(self.f_small, st, SOURCE_COLOR['ai'] if st.startswith('AI:') else SUB), (x0, 42))
         # 채팅 (아래에서 위로)
         top, bottom = 70, H - 110
         y = bottom
-        need = (bottom - top) // 24 + 1 + self.scroll     # 화면에 보일 만큼만 (최근 메시지부터)
+        need = (bottom - top) // 24 + 1 + self.scroll     # 보이는 만큼만 (최근부터)
         lines = []
         for who, text, source in reversed(self.chat):
             color = TEXT if who == '나' else (SOURCE_COLOR['ai'] if source == 'ai' else (230, 230, 210) if who == '봇' else SOURCE_COLOR['basic'])
@@ -343,7 +370,7 @@ class App:
         check, result = self.game_state()
         if check and not result:
             state += ' · 체크!'
-        s.blit(self.text(self.f_small, state + '   F1 힌트 · F2 위협 · Ctrl+Z 무르기 · F5 새 게임', SUB),
+        s.blit(self.text(self.f_small, state + '   F1 힌트 · F2 위협 · F3 오프닝 · Ctrl+Z 무르기 · F5 새 게임', SUB),
                (x0, H - 44))
 
     def draw(self):
@@ -364,7 +391,7 @@ class App:
     def open_maker(self):
         self.mode = 'make'
         self.specs = load_custom()             # {글자: {'name': 'C1', 'moves': [...]}}
-        self.changed = False                   # 저장·삭제를 했으면 게임으로 돌아갈 때 기물을 다시 읽음
+        self.changed = False                   # 저장/삭제 여부
         self.editing = None
         self.new_draft()
 
@@ -394,7 +421,7 @@ class App:
         self.update_value()
 
     def update_value(self):
-        """만드는 기물의 자동 가치 (engine.piece_values: 기대 기동력 → 표준 기물로 맞춘 직선)"""
+        """만드는 기물의 자동 계산 가치"""
         if self.draft.empty() or self.editing is None:
             self.value = None
             return
@@ -440,10 +467,10 @@ class App:
         return True
 
     def close_maker(self):
-        if not self.leave_maker_ok():
+        if not self.started or not self.leave_maker_ok():
             return
         self.mode = 'play'
-        if self.changed:                       # 기물이 바뀌었으면 엔진·강사도 새 기물로 다시 만듦
+        if self.changed:                       # 기물이 바뀌면 강사·엔진 재생성
             self.types = load_pieces()
             self.new_game()
             self.say('기물이 바뀌어서 새 게임을 시작했어요.', 'basic')
@@ -466,7 +493,8 @@ class App:
         s = self.screen
         x0, w = PANEL_X, W - PANEL_X - 20
         s.blit(self.text(self.f_title, '커스텀 기물 만들기', TEXT), (x0, 12))
-        self.button(W - 190, 10, '게임으로 돌아가기', self.close_maker, w=170)
+        if self.started:
+            self.button(W - 190, 10, '게임으로 돌아가기', self.close_maker, w=170)
         self.button(W - 200, H - 56, '다음: 배치하기 →', self.open_place, w=180)
         y = 60
         for line, color in [('판의 칸을 클릭해서 이 기물이 갈 수 있는 곳을 정하세요.', TEXT),
@@ -515,7 +543,7 @@ class App:
     def open_place(self):
         if not self.leave_maker_ok():
             return
-        self.place_types = load_pieces()       # 방금 만든 기물까지
+        self.place_types = load_pieces()       # 만든 기물 포함
         self.place_rows = clean_rows(self.layout or standard_rows(), self.place_types)
         self.place_sel = None                  # 고른 칸 (x, y)
         self.place_msg = ''
@@ -556,10 +584,7 @@ class App:
         self.types = self.place_types
         self.layout = None if self.place_rows == standard_rows() else self.place_rows
         self.mode = 'play'
-        self.new_game()
-
-    def standard_game(self):
-        self.layout = None
+        self.started = True
         self.new_game()
 
     def place_kinds(self):
@@ -645,6 +670,9 @@ class App:
                 self.send()
             elif e.key == pygame.K_F2:
                 self.input = '위협?'
+                self.send()
+            elif e.key == pygame.K_F3:
+                self.input = '무슨 오프닝이야?'
                 self.send()
             elif e.key == pygame.K_F5 and not self.busy:
                 self.new_game()

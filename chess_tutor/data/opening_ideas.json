@@ -1,0 +1,249 @@
+{
+ "_설명": "주요 오프닝의 핵심 아이디어. 키는 오프닝 이름(Lichess 데이터의 영어 이름), moves는 이 카드가 적용되는 기준 수순(이 국면을 지난 게임에만 카드를 붙임, 다른 순서로 같은 국면에 와도 됨). 수순 이름과 분류는 openings.tsv에서 가져오고, 여기에는 아이디어만 쓴다. 각 카드는 sources의 글을 확인하고 요약했다. '<칸>의 <기물>' 표현은 기준 수순이 끝난 판과 맞는지 tests/test_opening.py가 검사한다.",
+ "Italian Game": {
+  "ko": "이탈리안 게임",
+  "moves": [
+   "e2e4 e7e5 g1f3 b8c6 f1c4"
+  ],
+  "ideas": [
+   "백은 비숍을 c4로 꺼내, 흑 진영에서 가장 약한 f7의 폰을 노려요.",
+   "f3의 나이트는 중앙을 지배하고, 킹 쪽 기물이 빨리 나와서 캐슬링 준비가 빨라요.",
+   "이후 c3와 d4로 중앙을 여는 길(지우오코 피아노)과 d3로 조용히 두는 길이 있어요."
+  ],
+  "sources": [
+   "https://www.chess.com/openings/italian-game",
+   "https://www.365chess.com/eco/C50"
+  ]
+ },
+ "Ruy Lopez": {
+  "ko": "루이 로페즈 (스페인 게임)",
+  "moves": [
+   "e2e4 e7e5 g1f3 b8c6 f1b5"
+  ],
+  "ideas": [
+   "b5의 비숍이 c6의 나이트를 공격해요. 이 나이트는 f3의 나이트가 노리는 e5의 폰을 지키고 있어요.",
+   "백은 킹 쪽 기물 전개를 마치고 캐슬링을 준비해요.",
+   "흑은 보통 a6로 비숍에게 물러나라고 하거나(모피 디펜스), Nf6로 맞서요(베를린 디펜스).",
+   "천천히 기물을 옮겨 가며 싸우는 전략적인 오프닝이에요."
+  ],
+  "sources": [
+   "https://en.wikipedia.org/wiki/Ruy_Lopez",
+   "https://www.chess.com/openings/Ruy-Lopez-Opening"
+  ]
+ },
+ "Scotch Game": {
+  "ko": "스카치 게임",
+  "moves": [
+   "e2e4 e7e5 g1f3 b8c6 d2d4"
+  ],
+  "ideas": [
+   "백은 3수째에 d4로 바로 중앙을 열고 e5의 폰을 공격해요.",
+   "흑은 보통 폰으로 d4를 잡고, 백은 나이트로 되잡아요.",
+   "백이 중앙을 차지하지만, 흑이 전개에서 앞설 수 있어요."
+  ],
+  "sources": [
+   "https://en.wikibooks.org/wiki/Chess/Scotch_Game",
+   "https://www.chess.com/openings/Scotch-Game"
+  ]
+ },
+ "Petrov's Defense": {
+  "ko": "페트로프 디펜스 (러시안 게임)",
+  "moves": [
+   "e2e4 e7e5 g1f3 g8f6"
+  ],
+  "ideas": [
+   "흑은 e5의 폰을 지키는 대신 f6의 나이트로 백의 e4의 폰을 맞공격해요.",
+   "양쪽이 비슷한 모양(대칭)이 되기 쉬워서 아주 단단한 방어예요.",
+   "무승부가 많이 나오는 오프닝이라는 평이 있어요."
+  ],
+  "sources": [
+   "https://www.365chess.com/eco/C42_Petrov's_defence",
+   "https://www.chess.com/openings/Petrovs-Defense"
+  ]
+ },
+ "Four Knights Game": {
+  "ko": "포 나이트 게임",
+  "moves": [
+   "e2e4 e7e5 g1f3 b8c6 b1c3 g8f6"
+  ],
+  "ideas": [
+   "양쪽 나이트 네 개가 모두 중앙을 향하는 칸으로 나와요.",
+   "'비숍보다 나이트를 먼저 꺼낸다'는 원칙을 그대로 따르는 오프닝이에요.",
+   "보통 조용한 전략적인 경기가 되지만, 날카로운 변화도 있어요."
+  ],
+  "sources": [
+   "https://en.wikipedia.org/wiki/Four_Knights_Game",
+   "https://www.chess.com/openings/Four-Knights-Game"
+  ]
+ },
+ "King's Gambit": {
+  "ko": "킹스 갬빗",
+  "moves": [
+   "e2e4 e7e5 f2f4"
+  ],
+  "ideas": [
+   "백은 f4의 폰을 내주면서 흑의 e5의 폰을 중앙에서 떼어 내려고 해요.",
+   "흑이 받으면 백은 d4로 큰 중앙을 만들고, 열린 f 파일에 룩을 세워 f7을 압박해요.",
+   "대신 백 킹 주변이 약해져서(e1-h4 대각선) 조심해야 해요."
+  ],
+  "sources": [
+   "https://en.wikipedia.org/wiki/King%27s_Gambit",
+   "https://www.chess.com/openings/kings-gambit",
+   "https://en.wikibooks.org/wiki/Chess/King%27s_Gambit"
+  ]
+ },
+ "Sicilian Defense": {
+  "ko": "시실리안 디펜스",
+  "moves": [
+   "e2e4 c7c5"
+  ],
+  "ideas": [
+   "흑은 c 폰을 두 칸 밀어 d4 칸을 다투며 중앙 싸움을 시작해요.",
+   "양쪽 모양이 달라서(비대칭) 복잡하고 날카로운 경기가 되기 쉬워요.",
+   "백은 보통 Nf3과 d4로 중앙을 여는 '오픈 시실리안'으로 맞서요.",
+   "1.e4에 대한 가장 인기 있는 응수예요."
+  ],
+  "sources": [
+   "https://en.wikipedia.org/wiki/Sicilian_Defence",
+   "https://www.chess.com/de/openings/Sicilian-Defense"
+  ]
+ },
+ "French Defense": {
+  "ko": "프렌치 디펜스",
+  "moves": [
+   "e2e4 e7e6"
+  ],
+  "ideas": [
+   "흑은 e6 다음 d5로 백의 e4의 폰에 도전해요.",
+   "단단한 폰 사슬을 만들고, 보통 ...c5로 백의 폰 사슬을 공격하며 반격해요.",
+   "단점은 c8의 비숍이 자기 폰(e6) 뒤에 갇히기 쉽고, 공간이 좁은 편이라는 거예요."
+  ],
+  "sources": [
+   "https://www.chess.com/openings/french-defense",
+   "https://lichess.org/opening/French_Defense"
+  ]
+ },
+ "Caro-Kann Defense": {
+  "ko": "카로칸 디펜스",
+  "moves": [
+   "e2e4 c7c6"
+  ],
+  "ideas": [
+   "흑은 c6로 d5를 준비해요. 프렌치 디펜스와 달리 c8의 비숍을 가두지 않아요.",
+   "e6를 두기 전에 비숍을 폰 사슬 밖(f5 등)으로 꺼내는 게 핵심 계획이에요.",
+   "폰 구조가 튼튼해서 안전하고 단단한 방어로 알려져 있어요."
+  ],
+  "sources": [
+   "https://chess.com/openings/caro-kann-defense",
+   "https://365chess.com/chess-openings/Caro-Kann-Defense"
+  ]
+ },
+ "Scandinavian Defense": {
+  "ko": "스칸디나비안 디펜스",
+  "moves": [
+   "e2e4 d7d5"
+  ],
+  "ideas": [
+   "흑은 첫 수 d5로 곧바로 백의 e4의 폰을 공격해요.",
+   "폰을 퀸으로 되잡으면, 백이 나이트로 퀸을 공격하며 전개 시간을 벌어요.",
+   "그래서 나이트(Nf6)로 되잡는 방법도 있어요. 중앙에 덜 비싼 기물을 두는 거예요."
+  ],
+  "sources": [
+   "https://www.chess.com/openings/Scandinavian-Defense",
+   "https://schach.chessbase.com/en/page/the-scandinavian-defence"
+  ]
+ },
+ "Queen's Gambit": {
+  "ko": "퀸스 갬빗",
+  "moves": [
+   "d2d4 d7d5 c2c4"
+  ],
+  "ideas": [
+   "백은 c4로 흑의 d5의 폰을 공격해서 중앙을 더 장악하려고 해요.",
+   "보통 전술 싸움보다는 전략적인 경기가 돼요.",
+   "흑의 주요 응수는 폰을 받는 dxc4(수락), e6(거절), c6(슬라브)예요.",
+   "'갬빗'이라는 이름과 달리 백은 원하면 폰을 되찾을 수 있어요."
+  ],
+  "sources": [
+   "https://www.chess.com/openings/queens-gambit",
+   "https://en.wikipedia.org/wiki/Closed_Game"
+  ]
+ },
+ "Queen's Gambit Declined": {
+  "ko": "퀸스 갬빗 거절",
+  "moves": [
+   "d2d4 d7d5 c2c4 e7e6"
+  ],
+  "ideas": [
+   "흑은 c4의 폰을 받지 않고 e6로 d5의 폰을 단단히 지켜요.",
+   "대신 c8의 비숍이 자기 폰 사슬 안에 갇히기 쉬운 게 흑의 숙제예요."
+  ],
+  "sources": [
+   "https://www.chess.com/openings/queens-gambit",
+   "https://www.365chess.com/eco/D06_Queen's_Gambit"
+  ]
+ },
+ "Queen's Gambit Accepted": {
+  "ko": "퀸스 갬빗 수락",
+  "moves": [
+   "d2d4 d7d5 c2c4 d5c4"
+  ],
+  "ideas": [
+   "흑이 c4의 폰을 받아요.",
+   "백은 e3나 e4로 중앙을 차지하면서 그 폰을 되찾으려고 해요."
+  ],
+  "sources": [
+   "https://www.365chess.com/eco/D06_Queen's_Gambit",
+   "https://www.dummies.com/games/chess/how-the-queens-gambit-is-played-as-a-chess-opening"
+  ]
+ },
+ "Slav Defense": {
+  "ko": "슬라브 디펜스",
+  "moves": [
+   "d2d4 d7d5 c2c4 c7c6"
+  ],
+  "ideas": [
+   "흑은 c6로 d5의 폰을 지켜요.",
+   "퀸스 갬빗 거절(e6)과 달리 c8의 비숍을 폰 사슬 안에 가두지 않아요."
+  ],
+  "sources": [
+   "https://www.chess.com/openings/queens-gambit"
+  ]
+ },
+ "King's Indian Defense": {
+  "ko": "킹스 인디언 디펜스",
+  "moves": [
+   "d2d4 g8f6 c2c4 g7g6 b1c3 f8g7",
+   "d2d4 g8f6 c2c4 g7g6 g1f3 f8g7",
+   "d2d4 g8f6 c2c4 g7g6 g2g3 f8g7"
+  ],
+  "ideas": [
+   "흑은 백이 폰으로 큰 중앙을 세우게 두었다가 나중에 반격해요(하이퍼모던).",
+   "g6와 Bg7로 비숍을 대각선에 세우고(피앙케토) 그 뒤에 캐슬링해요.",
+   "주된 반격은 ...e5이고, 이어서 ...f5로 킹 쪽 공격을 노려요."
+  ],
+  "sources": [
+   "https://www.chess.com/openings/kings-indian-defense",
+   "https://en.wikibooks.org/wiki/Chess/King%27s_Indian_Defence"
+  ]
+ },
+ "London System": {
+  "ko": "런던 시스템",
+  "moves": [
+   "d2d4 d7d5 c1f4",
+   "d2d4 g8f6 c1f4",
+   "d2d4 d7d5 g1f3 g8f6 c1f4",
+   "d2d4 g8f6 g1f3 e7e6 c1f4",
+   "d2d4 g8f6 g1f3 g7g6 c1f4"
+  ],
+  "ideas": [
+   "백은 d4 다음 비숍을 f4로 일찍 꺼내고, e3와 c3로 d4의 폰을 받쳐요.",
+   "흑이 무엇을 두든 거의 같은 배치를 쓰는 '시스템'이라 외울 것이 적어요.",
+   "아주 단단한 오프닝으로 알려져 있어요."
+  ],
+  "sources": [
+   "https://en.wikipedia.org/wiki/London_System",
+   "https://www.chess.com/openings/london-system"
+  ]
+ }
+}

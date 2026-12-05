@@ -51,7 +51,7 @@ class PieceType:
     promote_to: list = field(default_factory=list)
 
     def describe(self):
-        """사람이 읽는 움직임 설명 (강사 봇이 '이 기물은 어떻게 움직여?'에 답할 때)"""
+        """움직임 설명 문장"""
         parts = []
         for p in self.patterns:
             how = '뛰기' if p.kind == 'leap' else ('미끄러지기' if p.range >= 8 else f'최대 {p.range}칸 미끄러지기')

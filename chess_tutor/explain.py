@@ -1,17 +1,11 @@
 """
-explain.py — 엔진 계산 결과에서 "왜 좋은 수 / 나쁜 수인지"의 사실(facts)을 뽑고, 기본 문장을 만든다.
+explain.py — 엔진의 최선의 수·둔 수와 각 수순을 판에 두어 보며 사실(facts)을 뽑고, 기본 문장을 만든다
 
-원칙: 설명에 들어가는 모든 내용은 실제로 계산한 수순에서 나온다.
-    엔진(engine.analyze)이 둘 수 있는 모든 수의 점수와, 각 수 뒤에 양쪽이 최선을 다했을 때의 수순(principal variation)을 준다.
-    → 그 수순을 실제로 판에 두어 보면서 "몇 수 뒤 어떤 기물이 어디서 잡히는지"를 그대로 기록한다.
-    AI(tutor_ai.py)는 이 facts를 자연스러운 문장으로만 바꾸고, facts에 없는 기물·칸·숫자를 말하면 버려진다.
-
-facts (딕셔너리)
-    side, move, verdict, loss            : 누가 어떤 수를 뒀는지, 평가(최선/좋음/아쉬움/실수/큰 실수), 최선의 수보다 잃은 점수
-    best, best_is_played                 : 엔진이 찾은 최선의 수
-    reasons      : 둔 수의 결과   [{type, ...}]   (아래 종류)
-    best_reasons : 최선의 수가 좋은 이유
-    line         : 둔 수 뒤 예상 수순 (사람이 읽는 문장 목록)
+facts
+    side, move, verdict, loss, depth : 누가 어떤 수, 평가, 최선보다 잃은 점수, 계산 깊이
+    best, best_is_played             : 엔진의 최선의 수
+    reasons / best_reasons           : 둔 수 / 최선의 수의 이유 [{type, ...}]
+    line                             : 둔 수 뒤 예상 수순
 
 reason 종류
     checkmate        : 체크메이트를 만든다
@@ -19,12 +13,12 @@ reason 종류
     captures         : 상대 기물을 잡는다 (piece, square, value, 앙파상이면 en_passant)
     fork             : 한 기물로 상대 기물 여러 개를 동시에 공격 (piece, square, targets)
     loses_material   : 수순대로 가면 내 기물을 잃는다 (piece, square, by, by_square, plies, net)
-    falls_behind     : 잡히는 기물은 없지만 수순이 끝나면 재료 점수가 줄어든다 (net) — 예: 상대 폰 승진
+    falls_behind     : 잡히는 기물 없이 재료 점수가 줄어든다 (net)
     promotion        : 수순 중에 폰이 승진한다 (side, piece, square)
     wins_material    : 수순대로 가면 재료 점수를 얻는다 (net, piece, square)
     allows_mate      : 상대가 몇 수 뒤 체크메이트할 수 있다 (moves)
     mate_in          : 내가 몇 수 뒤 체크메이트할 수 있다 (moves)
-    (전술이 없는 조용한 수일 때)
+    (조용한 수일 때)
     develops         : 뒷줄의 기물을 처음으로 꺼낸다 (piece)
     castles          : 캐슬링 (king, king_to, partner, partner_to)
     center           : 가운데 네 칸(d4 e4 d5 e5) 중 하나로 간다 (square)
@@ -36,6 +30,7 @@ from chess_tutor.korean import has_batchim, j, j_ro
 
 VERDICT = [(0.3, 'good', '좋은 수'), (1.0, 'inaccuracy', '아쉬운 수'), (3.0, 'mistake', '실수'),
            (float('inf'), 'blunder', '큰 실수')]
+CLOSE = 0.3     # 최선과 이 점수 안쪽이면 '더 좋은 수'를 말하지 않음
 
 
 def verdict_of(loss, played_is_best):
@@ -56,7 +51,7 @@ class Explainer:
 
     def describe_capture(self, b, m):
         """m이 무엇을 잡는지 (판은 m을 두기 전 상태)"""
-        at = b.ep_victim if m.flag == 'ep' else m.to      # 앙파상은 도착 칸이 아니라 옆 칸의 기물을 잡음
+        at = b.ep_victim if m.flag == 'ep' else m.to
         victim = b.sq[at]
         if victim is None:
             return None
@@ -89,7 +84,7 @@ class Explainer:
         return targets
 
     def line_reasons(self, b, m, line, color):
-        """m을 두고 line(최선의 수순)을 따라가며 사실을 모은다. 판 b는 바뀌지 않는다."""
+        """m을 두고 line을 따라가며 사실 모으기 (b는 바뀌지 않음)"""
         reasons, text = [], []
         start = self.material_balance(b, color)
         b = b.copy()
@@ -104,7 +99,7 @@ class Explainer:
         if not mover.moved and not t.pawn and not t.royal and m.frm // 8 == back:
             quiet.append({'type': 'develops', 'piece': t.name})
         if m.flag == 'castle':
-            mid = (m.frm + m.to) // 2                    # 캐슬링 상대 기물은 킹이 지나간 칸에 옴
+            mid = (m.frm + m.to) // 2                    # 캐슬링 짝 기물이 간 칸
             quiet.append({'type': 'castles', 'king': t.name, 'king_to': sq_name(m.to),
                           'partner': b.piece_name(mid), 'partner_to': sq_name(mid)})
         if sq_name(m.to) in ('d4', 'e4', 'd5', 'e5'):
@@ -147,13 +142,15 @@ class Explainer:
             reasons.append({'type': 'wins_material', 'net': net})
         return reasons, text
 
-    def explain(self, b, m, analysis=None):
+    def explain(self, b, m):
         """판 b(수를 두기 전)에서 수 m을 둔 것에 대한 facts"""
         color = b.turn
-        analysis = analysis or self.engine.analyze(b)
-        scores = {a[0]: a for a in analysis}
-        best_m, best_s, best_line = analysis[0]
-        _, played_s, played_line = scores[m]
+        best_m, best_s, best_full = self.engine.best_move(b)
+        best_line = best_full[1:]
+        if m == best_m:
+            played_s, played_line = best_s, best_line
+        else:
+            played_s, played_line = self.engine.score_move(b, m)
         loss = max(0.0, best_s - played_s)
         key, text = verdict_of(loss, m == best_m or loss < 0.05)
 
@@ -164,10 +161,11 @@ class Explainer:
         elif played_s >= MATE - 100 and not is_mate:
             reasons.append({'type': 'mate_in', 'moves': mate_in(played_s)})
 
-        facts = {'side': side_name(color), 'move': b.move_text(m), 'verdict': key, 'verdict_text': text,
+        depth = self.engine.reached
+        facts = {'side': side_name(color), 'move': b.move_text(m), 'verdict': key, 'verdict_text': text, 'depth': depth,
                  'loss': round(loss, 2), 'best': b.move_text(best_m), 'best_is_played': m == best_m,
                  'reasons': reasons, 'line': line, 'best_reasons': [], 'best_line': []}
-        if m != best_m and key != 'best':
+        if m != best_m and loss >= CLOSE:
             br, bl = self.line_reasons(b, best_m, best_line, color)
             if best_s >= MATE - 100 and not any(r['type'] == 'checkmate' for r in br):
                 br.append({'type': 'mate_in', 'moves': mate_in(best_s)})
@@ -176,7 +174,7 @@ class Explainer:
 
     def threats(self, b):
         """지금 상대가 둘 차례라면 무엇을 노리는지 (상대의 최선의 수와 그 이유)"""
-        nb = b.copy()                                    # 차례만 넘긴 가상의 국면: 해시도 맞춰 줌 (앙파상은 사라짐)
+        nb = b.copy()                                    # 차례만 넘긴 국면 (해시도 맞춤)
         if nb.ep_capturable():
             nb.key ^= Z_EP[nb.ep]
         nb.ep = nb.ep_victim = None
@@ -185,17 +183,16 @@ class Explainer:
         nb.keys[-1] = nb.key
         if not nb.legal_moves():
             return None
-        analysis = self.engine.analyze(nb, depth=2)
-        m, s, line = analysis[0]
-        reasons, text = self.line_reasons(nb, m, line, nb.turn)
+        m, s, line = self.engine.best_move(nb, depth=2)
+        reasons, text = self.line_reasons(nb, m, line[1:], nb.turn)
         return {'side': side_name(nb.turn), 'move': nb.move_text(m), 'reasons': reasons, 'line': text}
 
 
-# ----------------------------------------------------------------------------
-# 기본 문장 (AI 없이도 항상 사실만 말함)
-# ----------------------------------------------------------------------------
+# -- 기본 문장 -------------------------------------------------------------------
 def reason_text(r):
     t = r['type']
+    if t == 'book':
+        return r['text']
     if t == 'checkmate':
         return '체크메이트예요.'
     if t == 'check':
@@ -234,8 +231,12 @@ def reason_text(r):
 
 def template(facts):
     """facts → 기본 설명 문장"""
-    if facts['verdict'] == 'best':
+    if facts['verdict'] == 'book' and facts['book'].get('engine_loss'):
+        extra = f' (엔진의 얕은 계산으로는 {facts["loss"]:.1f}점 손해 — 오프닝 이론과 다를 수 있어요)'
+    elif facts['verdict'] in ('best', 'book'):
         extra = ''
+    elif facts['loss'] < CLOSE:
+        extra = ' (최선과 거의 같음)'
     elif facts['loss'] >= 100:
         extra = ' (체크메이트 수순을 놓치거나 허용함)'
     else:
@@ -243,10 +244,24 @@ def template(facts):
     lines = [f'{facts["side"]} {facts["move"]}: {facts["verdict_text"]}{extra}']
     for r in facts['reasons']:
         lines.append('· ' + reason_text(r))
-    if not facts['best_is_played'] and facts['verdict'] != 'best':
+    if facts.get('book'):                                 # 오프닝 데이터 기준 평가
+        bk = facts['book']
+        if bk['in_book']:
+            lines.append(f'· 오프닝 데이터에 있는 수예요{" (" + bk["name"] + ")" if bk.get("name") else ""}.')
+            if bk.get('usual'):
+                usual = bk['usual'] + (f' ({bk["usual_name"]})' if bk.get('usual_name') else '')
+                lines.append(f'· 데이터에서 이어지는 줄이 가장 많은 수는 {usual}예요.')
+        else:
+            usual = bk['usual'] + (f' ({bk["usual_name"]})' if bk.get('usual_name') else '')
+            lines.append(f'· 오프닝 데이터에 있는 수는 아니에요. 데이터에서 이어지는 줄이 가장 많은 수: {usual}')
+    if not facts['best_is_played'] and facts['loss'] >= CLOSE and facts['verdict'] != 'book':
         lines.append(f'더 좋은 수: {facts["best"]}')
         for r in facts['best_reasons']:
             lines.append('  · ' + reason_text(r))
     if facts['line']:
         lines.append('예상 수순: ' + ' → '.join(facts['line'][:4]))
+    if facts.get('depth'):
+        lines.append(f'(엔진이 {facts["depth"]}수 앞까지 계산했어요)')
+    if facts.get('opening'):                              # 이 수로 들어간 오프닝
+        lines.append(f'오프닝: {facts["opening"]["title"]}')
     return '\n'.join(lines)

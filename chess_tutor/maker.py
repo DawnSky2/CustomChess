@@ -43,7 +43,7 @@ class Draft:
         elif v in self.leaps:
             self.leaps.remove(v)
             self.slides.append(d)
-            self.leaps = [x for x in self.leaps if direction(x) != d]    # 같은 방향 뛰기는 미끄러지기에 포함됨
+            self.leaps = [x for x in self.leaps if direction(x) != d]    # 같은 방향 뛰기는 제거
         else:
             self.leaps.append(v)
 

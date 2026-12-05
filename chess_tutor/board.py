@@ -1,32 +1,9 @@
 """
 board.py — 체스판 상태와 규칙 (커스텀 기물 포함)
 
-칸 번호: 0~63, 번호 = 줄(0=1번째 줄, 백 쪽) × 8 + 열(0=a)   예) e2 = 1*8 + 4 = 12
-칸의 내용: None 또는 Piece(색 'w'/'b', 글자, 움직인 적 있는지)
-
-규칙
-    - 기물 움직임은 pieces.json의 패턴 (leap / slide, mode, first, sym)
-    - 자기 royal 기물(킹)이 공격받는 상태로 끝나는 수는 둘 수 없음
-    - 캐슬링: castle 기물(킹)과 castle_partner 기물(룩)이 둘 다 한 번도 안 움직였고, 같은 줄에 3칸 이상 떨어져 있고,
-              사이가 비어 있고, 킹이 지금 체크가 아니고, 킹이 지나가는 칸·도착하는 칸이 공격받지 않으면
-              → 킹이 상대 쪽으로 2칸, 상대 기물은 킹이 지나간 칸으로
-    - 앙파상: pawn 기물이 처음 움직임(first)으로 2칸 이상 전진하면, 지나간 칸에 상대 pawn 기물이 '잡는 수'로 들어올 수 있음
-              (바로 다음 수에서만). 그러면 2칸 전진한 기물이 잡힌다
-    - 승진: pawn 기물이 마지막 줄에 닿으면 promote_to 중 하나
-    - 게임 끝: 체크메이트 / 스테일메이트 / 50수 규칙 / 같은 국면 3번 / 기물 부족
-        · 50수 규칙: 양쪽 합쳐 100수(각자 50수) 동안 잡기도, pawn 기물 이동도 없으면 무승부
-        · 같은 국면 3번: 기물 배치·차례·캐슬링 가능 여부·앙파상 가능 칸이 같은 국면이 3번 나오면 무승부
-        · 기물 부족: 킹만 / 킹 + 나이트 하나 / 킹 + 같은 색 칸의 비숍들만 남으면 무승부
-          (커스텀 기물은 체크메이트할 수 있는지 미리 알 수 없어서 이 규칙에 넣지 않음)
-      (킹은 양쪽에 하나씩 있다고 본다: 공식 배치와 배치 화면(maker.layout_problem)이 보장)
-
-빠르게 만들기
-    - 칸마다, 기물 종류·색마다 갈 수 있는 '줄(ray)'을 미리 계산해 둔다 (좌표 계산을 매번 하지 않음)
-    - "이 칸이 공격받는가?"는 상대 기물 전체의 공격을 다 구하지 않고, 그 칸에서 거꾸로 줄을 따라가 본다
-    - 색마다 기물이 있는 칸 목록을 유지한다 (64칸을 매번 훑지 않음)
-    - 공격하는 칸 수 세기(엔진 평가에 씀): 줄끼리 겹치는 칸이 없는 기물은 집합을 만들지 않고 바로 센다
-    - 국면 해시(Zobrist): 칸·기물마다 정해 둔 난수를 XOR한 값. 수를 둘 때 바뀐 부분만 다시 XOR해서 빠르게 갱신
-      → 같은 국면 반복 판정, 엔진의 탐색 결과 저장(전치표)에 씀
+칸 번호: 0~63 = 줄(0 = 1번째 줄) × 8 + 열(0 = a)
+규칙: 기물 패턴대로 이동, 자기 킹을 공격받게 두는 수 금지, 캐슬링, 앙파상, 승진,
+      체크메이트·스테일메이트·50수·3회 반복·기물 부족 무승부
 """
 import random
 from collections import namedtuple
@@ -46,9 +23,7 @@ _Z = {}
 
 
 def zkey(s, p, matters):
-    """칸 s에 기물 p가 있을 때의 난수 (처음 쓸 때 만들고 기억)
-    '움직인 적 있는지'는 그게 둘 수 있는 수를 바꾸는 기물(캐슬링 기물, 처음에만 쓰는 수가 있는 기물)만 구분한다.
-    (나이트가 g1→f3→g1로 돌아오면 같은 국면이어야 하므로)"""
+    """칸 s의 기물 p에 대한 조브리스트 난수 (움직였는지는 matters 기물만 구분)"""
     k = (s, p.color, p.kind, p.moved and p.kind in matters)
     if k not in _Z:
         _Z[k] = _rng.getrandbits(64)
@@ -67,15 +42,13 @@ def other(color):
     return 'b' if color == 'w' else 'w'
 
 
-# ----------------------------------------------------------------------------
-# 미리 계산하는 줄(ray)
-# ----------------------------------------------------------------------------
+# -- 미리 계산하는 줄(ray) -----------------------------------------------------
 _RAY_CACHE = {}
 
 
 def build_rays(t, color):
-    """[칸] → [(mode, first, slide여부, (칸들...)), ...]  앞(+y)은 색에 따라 뒤집힘"""
-    key = ('fwd', tuple(t.patterns), color)          # 패턴 내용으로 기억 (id는 재사용될 수 있어서 쓰면 안 됨)
+    """[칸] → [(mode, first, slide 여부, 칸들)]  흑은 위아래를 뒤집음"""
+    key = ('fwd', tuple(t.patterns), color)
     if key in _RAY_CACHE:
         return _RAY_CACHE[key]
     fwd = 1 if color == 'w' else -1
@@ -99,8 +72,7 @@ def build_rays(t, color):
 
 
 def build_reverse(t, color):
-    """공격 판정용: [칸] → [(칸들...)]  '이 칸을 color의 t가 공격하려면 t가 어디에 있어야 하나'를 거꾸로 따라가는 줄
-    (잡기가 가능한 패턴만, first 패턴은 처음 움직일 때만이라 따로 확인)"""
+    """공격 판정용 역방향 줄: [칸] → [(first 여부, 칸들)]  (잡을 수 있는 패턴만)"""
     key = ('rev', tuple(t.patterns), color)
     if key in _RAY_CACHE:
         return _RAY_CACHE[key]
@@ -127,7 +99,7 @@ def build_reverse(t, color):
 
 
 def rays_disjoint(table):
-    """모든 칸에서, 잡을 수 있는 줄끼리 겹치는 칸이 없는지 (그러면 공격하는 칸 수를 집합 없이 셀 수 있음)"""
+    """잡을 수 있는 줄끼리 겹치는 칸이 없는지"""
     for rays in table:
         squares = [t for mode, first, slide, sqs in rays if mode != 'move' for t in sqs]
         if len(squares) != len(set(squares)):
@@ -140,13 +112,13 @@ class Board:
         self.types = pieces or load_pieces()
         self.sq = [None] * 64
         self.turn = 'w'
-        self.history = []          # (Move, 잡힌 기물, 움직이기 전 기물, 되돌릴 정보)
-        self.ep = None             # 앙파상으로 들어갈 수 있는 칸 (없으면 None)
-        self.ep_victim = None      # 앙파상으로 잡히는 기물의 칸
-        self.halfmove = 0          # 50수 규칙: 마지막 잡기·pawn 이동 뒤 지난 수 (양쪽 합)
+        self.history = []          # (수, 잡힌 기물, 움직이기 전 기물, 되돌릴 정보)
+        self.ep = None             # 앙파상 도착 칸
+        self.ep_victim = None      # 앙파상으로 잡히는 칸
+        self.halfmove = 0          # 50수 규칙 카운트
         v = load_variant(variant) if isinstance(variant, str) else variant
         self.variant_name = v.get('name', '')
-        for r, row in enumerate(v.get('rows', [])):      # 위(8번째 줄)부터
+        for r, row in enumerate(v.get('rows', [])):      # 8번째 줄부터
             for f, ch in enumerate(row):
                 if ch != '.':
                     color = 'w' if ch.isupper() else 'b'
@@ -154,7 +126,7 @@ class Board:
         self.setup()
 
     def setup(self):
-        """칸 목록, 줄 표, 해시를 처음부터 만든다"""
+        """기물 칸 목록, 줄 표, 해시 만들기"""
         self.rays = {(k, c): build_rays(t, c) for k, t in self.types.items() for c in 'wb'}
         self.reverse = {(k, c): build_reverse(t, c) for k, t in self.types.items() for c in 'wb'}
         self.matters = {k for k, t in self.types.items()
@@ -165,11 +137,11 @@ class Board:
             if p:
                 self.where[p.color].add(s)
         self.key = self.compute_key()
-        self.keys = [self.key]     # 지금까지 나온 국면 해시 (같은 국면 반복 판정)
+        self.keys = [self.key]     # 지금까지 나온 국면 해시
 
     @classmethod
     def from_fen(cls, fen, pieces=None):
-        """FEN 문자열로 판 만들기 (검사용). 캐슬링 권리는 '움직인 적 없음'으로 표시"""
+        """FEN으로 판 만들기 (검사용)"""
         parts = fen.split()
         rows = []
         for row in parts[0].split('/'):
@@ -195,13 +167,12 @@ class Board:
             b.ep = parse_sq(parts[3])
             b.ep_victim = b.ep + (-8 if b.turn == 'w' else 8)
         b.halfmove = int(parts[4]) if len(parts) > 4 else 0
-        b.key = b.compute_key()                           # 차례·움직임 표시·앙파상이 바뀌었으니 다시
+        b.key = b.compute_key()
         b.keys = [b.key]
         return b
 
     def ep_capturable(self):
-        """앙파상 칸이 있고, 지금 둘 차례인 쪽의 pawn 기물이 실제로 그 칸을 잡는 수로 들어갈 수 있는지
-        (같은 국면 판정에는 실제로 앙파상을 할 수 있을 때만 앙파상 칸을 넣는다)"""
+        """둘 차례인 쪽이 실제로 앙파상을 할 수 있는지 (해시에 앙파상 칸을 넣을지)"""
         if self.ep is None:
             return False
         for a in self.where[self.turn]:
@@ -238,7 +209,7 @@ class Board:
         return self.types[p.kind].name if p else ''
 
     def move_text(self, m):
-        """'나이트 g1→f3' 같은 설명"""
+        """'나이트 g1→f3' 같은 표기"""
         p = self.sq[m.frm]
         name = self.types[p.kind].name if p else '?'
         extra = ''
@@ -252,7 +223,7 @@ class Board:
 
     # -- 수 만들기 -----------------------------------------------------------------
     def targets(self, s, captures_only=False):
-        """s의 기물이 갈 수 있는 칸 [(칸, 앙파상인지)] (자기 킹 안전은 아직 안 봄)"""
+        """s의 기물이 갈 수 있는 칸 [(칸, 앙파상 여부)]"""
         p = self.sq[s]
         sq = self.sq
         out = []
@@ -280,7 +251,7 @@ class Board:
         return out
 
     def piece_moves(self, s, captures_only=False):
-        """s에 있는 기물이 갈 수 있는 수 (자기 킹이 공격받는지는 아직 안 봄, 캐슬링 제외)"""
+        """s의 기물의 수 (킹 안전 확인 전, 캐슬링 제외)"""
         p = self.sq[s]
         t = self.types[p.kind]
         last = 7 if p.color == 'w' else 0
@@ -299,7 +270,7 @@ class Board:
         return moves
 
     def attacks(self, s):
-        """s의 기물이 공격하는 칸들 (잡을 수 있는 칸, 지금 비어 있어도 포함)"""
+        """s의 기물이 공격하는 칸들"""
         p = self.sq[s]
         out = set()
         for mode, first, slide, squares in self.rays[(p.kind, p.color)][s]:
@@ -312,7 +283,7 @@ class Board:
         return out
 
     def attack_count(self, s):
-        """len(attacks(s))와 같은 값. 줄끼리 겹치는 칸이 없는 기물은 집합 없이 바로 센다 (엔진 평가에서 아주 자주 부름)"""
+        """len(attacks(s))를 빠르게"""
         p = self.sq[s]
         if (p.kind, p.color) not in self.disjoint:
             return len(self.attacks(s))
@@ -328,7 +299,7 @@ class Board:
         return n
 
     def is_attacked(self, s, by):
-        """s가 by 쪽에게 공격받는지: s에서 거꾸로 줄을 따라가서 처음 만나는 기물이 그 줄로 공격할 수 있는 by 기물인지"""
+        """s가 by 쪽에게 공격받는지 (s에서 역방향 줄을 따라감)"""
         sq = self.sq
         kinds = {sq[a].kind for a in self.where[by]}
         for k in kinds:
@@ -371,7 +342,7 @@ class Board:
 
     def pseudo_moves(self, color=None):
         color = color or self.turn
-        return [m for s in sorted(self.where[color]) for m in self.piece_moves(s)]  # 칸 순서대로 (항상 같은 순서)
+        return [m for s in sorted(self.where[color]) for m in self.piece_moves(s)]
 
     def legal_moves(self, color=None):
         color = color or self.turn
@@ -410,7 +381,7 @@ class Board:
         if m.flag == 'castle':
             step = 1 if m.to > m.frm else -1
             x = m.frm % 8 + step
-            while True:                                   # 킹 쪽에서 바깥으로 가며 상대 기물 찾기
+            while True:                                   # 캐슬링 짝 기물 찾기
                 s = (m.frm // 8) * 8 + x
                 if self.sq[s] is not None and s != m.to:
                     partner = s
@@ -455,7 +426,7 @@ class Board:
         return self.keys.count(self.key)
 
     def insufficient_material(self):
-        """킹만 / 킹 + 나이트 하나 / 킹 + 같은 색 칸의 비숍들만 남았는지 (표준 기물 N, B만 인정)"""
+        """킹만 / 킹 + 나이트 하나 / 킹 + 같은 색 칸 비숍들만 남았는지"""
         others = [(s, self.sq[s].kind) for c in 'wb' for s in self.where[c] if not self.types[self.sq[s].kind].royal]
         if not others:
             return True
@@ -466,8 +437,7 @@ class Board:
         return False
 
     def outcome(self):
-        """None(진행 중) 또는 (종류, 이긴 색 또는 None)
-        종류: checkmate / stalemate / fifty_moves / repetition / insufficient"""
+        """None(진행 중) 또는 (checkmate·stalemate·fifty_moves·repetition·insufficient, 이긴 색 또는 None)"""
         if not self.legal_moves():
             return ('checkmate', other(self.turn)) if self.in_check() else ('stalemate', None)
         if self.halfmove >= 100:

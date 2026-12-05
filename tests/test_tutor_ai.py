@@ -23,7 +23,7 @@ class Fake(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        self._send({'models': [{'name': 'qwen3:4b'}]})
+        self._send({'models': [{'name': 'qwen3:4b-instruct'}]})
 
     def do_POST(self):
         self.rfile.read(int(self.headers['Content-Length']))
@@ -46,6 +46,8 @@ def main():
         ('퀸을 d4로 옮기면 7점 손해예요.', 'basic'),                     # 없는 숫자 7
         ('皇后移动到d4是个错误。', 'basic'),                             # 한국어가 아님
         ('퀸을 d4로 옮기면 체크메이트를 당해요.', 'basic'),              # 사실에 없는 체크메이트
+        ("Okay, let's see. The user is asking about the move d4. First, I need to check the basic explanation.",
+         'basic'),                                                       # 영어로 '생각'을 늘어놓음
     ]
     for text, want in cases:
         REPLY['text'] = text

@@ -8,7 +8,7 @@ os.environ.setdefault('SDL_VIDEODRIVER', 'dummy')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import pygame  # noqa: E402
 
-from chess_tutor import gui, maker, pieces  # noqa: E402
+from chess_tutor import gui, maker, pieces, tutor_ai  # noqa: E402
 from chess_tutor.board import Board, parse_sq  # noqa: E402
 
 
@@ -32,6 +32,10 @@ def main(out='.'):
     screen = pygame.display.set_mode((gui.W, gui.H))
     app = gui.App(screen)
     app.settings['use_ai'] = False
+    assert app.mode == 'make' and not any(getattr(a, '__name__', '') == 'close_maker' for _, a in (app.draw() or app.buttons))
+    press(app, 'open_place')                    # 시작: 제작 화면 → (기물 없이) 배치 → 게임 시작 = 공식 체스
+    press(app, 'start_custom_game')
+    assert app.mode == 'play' and app.board.variant_name == '표준 체스'
     for a, b in [('e2', 'e4'), ('d1', 'h5')]:
         app.click(center(a))
         app.click(center(b))
@@ -49,6 +53,8 @@ def main(out='.'):
         print(f'[{who}|{src}] {text}')
     assert any(w == '봇' for w, _, _ in app.chat)
     special_rules(app)
+    ai_after_basic(app)
+    opening_question(app, screen, out)
     piece_maker(app, screen, out)
     placement(app, screen, out)
     print('ok')
@@ -80,6 +86,66 @@ def special_rules(app):
     assert '기물이 부족' in app.chat[-1][1]
     print('special rules in GUI: ok')
 
+
+
+def ai_after_basic(app):
+    """AI가 켜져 있으면: 기본 문장이 먼저 나오고 봇이 바로 두며, 몇 초 뒤 그 자리가 AI 문장으로 바뀜 (가짜 AI 서버, 6초)"""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Fake(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def reply(self, obj):
+            data = json.dumps(obj).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            self.reply({'models': [{'name': app.settings['ai_model']}]})
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers['Content-Length']))
+            time.sleep(6.0)                     # 봇이 두는 것(약 1~2초)보다 확실히 늦게
+            self.reply({'message': {'content': '전개하는 좋은 수예요.'}, 'done_reason': 'stop'})
+
+    srv = HTTPServer(('127.0.0.1', 0), Fake)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    saved = tutor_ai.OLLAMA, app.settings['use_ai']
+    tutor_ai.OLLAMA, app.settings['use_ai'] = f'http://127.0.0.1:{srv.server_port}', True
+    app.new_game()
+    assert app.coach.tutor.status.startswith('AI:'), app.coach.tutor.status
+    play(app, 'g1', 'f3')                       # 봇까지 둘 때까지 기다림 (AI 문장은 아직)
+    assert any(src == gui.PENDING for _, _, src in app.chat) and app.board.turn == 'w'
+    t = time.time()
+    while any(src == gui.PENDING for _, _, src in app.chat) and time.time() - t < 20:
+        app.poll()
+        time.sleep(0.05)
+    assert any(src == 'ai' and text == '전개하는 좋은 수예요.' for _, text, src in app.chat), app.chat[-3:]
+    srv.shutdown()
+    tutor_ai.OLLAMA, app.settings['use_ai'] = saved
+    app.new_game()
+    print('AI after basic text: ok')
+
+
+def opening_question(app, screen, out):
+    """F3 '무슨 오프닝이야?' → 이름·아이디어·출처"""
+    app.new_game()
+    app.board = gui.Board('standard', app.types)
+    for a, b in [('e2', 'e4'), ('g1', 'f3')]:
+        play(app, a, b)
+    app.input = '무슨 오프닝이야?'
+    app.send()
+    wait(app)
+    answer = app.chat[-1][1]
+    assert '오프닝' in answer and '출처' in answer or '대표 수순' in answer, answer
+    app.draw()
+    pygame.image.save(screen, os.path.join(out, 'gui_opening.png'))
+    print('opening question: ok |', answer.split(chr(10))[0])
 
 
 def press(app, label):
@@ -118,7 +184,7 @@ def piece_maker(app, screen, out):
 
 
 def placement(app, screen, out):
-    """기물 만들기 → 다음: 배치하기 → 칸 고르고 기물 놓기 → 게임 시작 → F5도 내 배치 → 공식 체스로"""
+    """기물 만들기 → 다음: 배치하기 → 칸 고르고 기물 놓기 → 게임 시작 → F5도 내 배치"""
     press(app, 'open_maker')
     press(app, 'open_place')
     assert app.mode == 'place'
@@ -150,8 +216,8 @@ def placement(app, screen, out):
     assert app.board.sq[parse_sq('b3')].kind == c1 and app.board.turn == 'w'
     app.new_game()                              # F5: 내 배치 유지
     assert app.board.variant_name == '내 배치'
-    press(app, 'standard_game')
-    assert app.board.variant_name == '표준 체스'
+    app.draw()
+    assert not any(getattr(a, '__name__', '') == 'standard_game' for _, a in app.buttons)   # 공식 체스 토글 없음
     print('placement: ok')
 
 

@@ -1,13 +1,11 @@
 """
-엔진 검사
-
-빠른 탐색(전치표, PVS, 수 순서, 반복 심화)은 "같은 답을 더 빨리" 내야 한다.
-그래서 아무 기법도 없는 단순한 알파베타 탐색(Reference)과 점수가 똑같은지 비교한다.
+엔진 검사: 가지치기를 끈 탐색이 단순 알파베타(Reference)와 같은 점수를 내는지, 가지치기·시간 제한·전술·무승부
 
 실행: python tests/test_engine.py
 """
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from chess_tutor.board import Board, parse_sq  # noqa: E402
@@ -23,7 +21,7 @@ FENS = [
 
 
 class Reference(Engine):
-    """비교용: 알파베타 + 정지 탐색만 (빠르게 하는 기법 없음). 평가 함수는 같은 것을 씀"""
+    """비교용 단순 알파베타 + 정지 탐색 (평가 함수는 같음)"""
     def ref_quiesce(self, b, alpha, beta, qd):
         stand = self.evaluate(b)
         if stand >= beta or qd == 0:
@@ -69,23 +67,49 @@ def check(name, ok, detail=''):
 def same_scores():
     for i, fen in enumerate(FENS):
         b = Board.from_fen(fen)
-        ref, new = Reference(b.types), Engine(b.types)
+        ref, new = Reference(b.types, prune=False), Engine(b.types, prune=False)
         for depth in (2, 3):
             want = ref.ref_search(b, depth, -2 * MATE, 2 * MATE)
             m, got, line = new.best_move(b, depth)
             check(f'best_move score position {i} depth {depth}', abs(want - got) < 1e-9, f'{got:+.3f} vs {want:+.3f}')
-        # analyze: 수마다 점수가 같고, 수순이 끝까지 있어야 함 (강사 설명이 수순을 씀)
-        out = new.analyze(b, 2)
-        bad = 0
-        for m, score, line in out:
+        bad = 0                                           # score_move: 수마다 점수가 같고 수순이 있음
+        for m in b.legal_moves():
+            new.best_move(b, 2)
+            score, line = new.score_move(b, m)
             b.push(m)
             want = -ref.ref_search(b, 1, -2 * MATE, 2 * MATE, 1)
             b.pop()
             if abs(want - score) > 1e-9 or (abs(score) < MATE - 100 and len(line) < 1):
                 bad += 1
-        check(f'analyze position {i} depth 2 ({len(out)} moves)', bad == 0 and len(out) == len(b.legal_moves()))
-        again = new.analyze(b, 2)
-        check(f'analyze position {i} is repeatable', [(m, s) for m, s, _ in again] == [(m, s) for m, s, _ in out])
+        check(f'score_move position {i} depth 2', bad == 0)
+        first = new.best_move(b, 3)
+        check(f'best_move position {i} is repeatable', new.best_move(b, 3)[:2] == first[:2])
+
+
+def pruned_search():
+    """가지치기: 같은 깊이에서 점수 차이가 작고 노드 수는 줄어야 함"""
+    worst, saved = 0.0, []
+    for fen in FENS:
+        b = Board.from_fen(fen)
+        exact, pruned = Engine(b.types, prune=False), Engine(b.types)
+        for d in (3, 4):
+            _, s1, _ = exact.best_move(b, d)
+            _, s2, _ = pruned.best_move(b, d)
+            worst = max(worst, abs(s1 - s2))
+            saved.append(pruned.nodes / max(1, exact.nodes))
+    check('pruned score close to exact (depth 3-4)', worst <= 0.5, f'largest difference {worst:.2f}')
+    check('pruning searches fewer nodes', sum(saved) / len(saved) < 1.0, f'{sum(saved) / len(saved):.0%} of nodes')
+
+
+def time_limit():
+    b = Board.from_fen(FENS[3])
+    key = b.key
+    e = Engine(b.types, depth=20, time_limit=1.0)
+    t = time.perf_counter()
+    m, s, line = e.best_move(b)
+    dt = time.perf_counter() - t
+    check('time limit respected', dt < 1.6 and m in b.legal_moves(), f'{dt:.2f}s, depth {e.reached}')
+    check('board unchanged after timeout', b.key == key and not b.history)
 
 
 def tactics():
@@ -95,13 +119,11 @@ def tactics():
     b = Board.from_fen('r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4')
     m, s, line = Engine(b.types, depth=3).best_move(b)
     check("finds scholar's mate", m.to == parse_sq('f7') and mate_in(s) == 1)
-    # 체크메이트당한 쪽은 수가 없음
     b = Board.from_fen('R5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1')
     check('no move when mated', Engine(b.types).best_move(b)[0] is None)
 
 
 def draws_in_search():
-    # 같은 국면이 다시 나오면 탐색에서는 0점 (무승부)
     b = Board.from_fen('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')
     e = Engine(b.types)
     for f, t in [('g1', 'f3'), ('g8', 'f6'), ('f3', 'g1'), ('f6', 'g8')]:
@@ -112,7 +134,7 @@ def draws_in_search():
 
 
 def custom_variant():
-    types = load_pieces(custom=False)                  # 대주교처럼: 대각선 미끄러지기 + 나이트 뛰기 (찍은 그대로 8방향)
+    types = load_pieces(custom=False)                  # 비숍 + 나이트 기물
     knight = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]]
     types['A'] = parse_piece('A', {'name': 'C1', 'moves': [{'leap': knight, 'sym': 'none'},
                                                           {'slide': [[1, 1], [-1, 1], [1, -1], [-1, -1]], 'sym': 'none'}]})
@@ -123,6 +145,8 @@ def custom_variant():
 
 def main():
     same_scores()
+    pruned_search()
+    time_limit()
     tactics()
     draws_in_search()
     custom_variant()

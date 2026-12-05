@@ -73,8 +73,8 @@ def main():
     b = Board.from_fen('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2')
     e = Engine(b.types, depth=2)
     seen = []
-    real = e.analyze
-    e.analyze = lambda nb, depth=None: (seen.append(nb.key == nb.compute_key()), real(nb, depth))[1]
+    real = e.best_move
+    e.best_move = lambda nb, depth=None: (seen.append(nb.key == nb.compute_key()), real(nb, depth))[1]
     Explainer(e).threats(b)
     assert seen == [True], seen
     print('--- threat position hash OK')
