@@ -35,8 +35,7 @@ def main():
     b = Board('standard')
     play(b, [('e2', 'e4'), ('e7', 'e5'), ('d1', 'h5'), ('b8', 'c6'), ('f1', 'c4'), ('g8', 'f6')])
     f = check('missed mate', b, 'd2', 'd3', ['best:checkmate', 'defends', 'opens_line'])
-    plans = {p['type'] for p in f['plan']}
-    assert plans >= {'undeveloped', 'plan_castle'}, plans
+    assert all(p['type'] == 'next_move' for p in f['plan']), f['plan']
 
     # 2) 체크메이트를 둠
     f = check('mate', b, 'h5', 'f7', ['checkmate'])
@@ -80,16 +79,6 @@ def main():
     f = check('en passant', b, 'e5', 'd6', ['captures'])
     cap = next(r for r in f['reasons'] if r['type'] == 'captures')
     assert cap['square'] == 'd5' and cap.get('en_passant'), cap
-
-    # 4c) '위협?': 차례만 넘긴 가상의 국면도 해시가 정확해야 함 (같은 국면 판정이 틀리지 않게)
-    b = Board.from_fen('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2')
-    e = Engine(b.types, depth=2)
-    seen = []
-    real = e.best_move
-    e.best_move = lambda nb, depth=None: (seen.append(nb.key == nb.compute_key()), real(nb, depth))[1]
-    Explainer(e).threats(b)
-    assert seen == [True], seen
-    print('--- threat position hash OK')
 
     # 5) 커스텀 기물 C1(나이트처럼 뛰기)로 공짜 퀸 잡기
     types = load_pieces(custom=False)

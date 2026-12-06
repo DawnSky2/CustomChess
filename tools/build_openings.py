@@ -69,4 +69,6 @@ def main(src):
 
 
 if __name__ == '__main__':
+    if len(sys.argv) != 2:
+        sys.exit('사용: python tools/build_openings.py <a.tsv ~ e.tsv가 있는 폴더>')
     main(sys.argv[1])

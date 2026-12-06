@@ -86,7 +86,7 @@ class Timeout(Exception):
 class Engine:
     def __init__(self, types, depth=2, q_depth=4, time_limit=None, prune=True):
         self.types = types
-        self.values, self.mobility, self.line = piece_values(types)
+        self.values = piece_values(types)[0]
         self.cvalues = {k: round(v * 100) for k, v in self.values.items()}   # 1/100점 단위
         self.minor = {k for k, t in types.items()                          # 일찍 꺼내야 하는 기물
                       if not (t.royal or t.pawn or t.castle_partner) and self.cvalues[k] < 600}

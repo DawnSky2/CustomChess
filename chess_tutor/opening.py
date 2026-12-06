@@ -52,8 +52,8 @@ class OpeningBook:
         self.card_at = None                              # 국면 해시 → 아이디어 카드 이름 (카드의 기준 국면)
 
     def build(self):
-        """모든 수순을 두어 보며 국면 해시 → 이름/다음 수/카드 표를 만든다"""
-        self.named, self.nexts, self.count = {}, {}, {}
+        """모든 수순을 두어 보며 국면 해시 → 이름/다음 수/카드 표를 만든다 (다 만든 뒤 한 번에 공개: named를 마지막에)"""
+        named, nexts, count, card_at = {}, {}, {}, {}
         b = Board('standard', load_pieces(custom=False))
         path = []                                        # 지금 판에 둔 수들
         for eco, name, pgn, moves in sorted(self.rows, key=lambda r: r[3]):
@@ -67,22 +67,23 @@ class OpeningBook:
                 before = b.key
                 b.push(find_move(b, uci))
                 path.append(uci)
-                self.nexts.setdefault(before, {})[uci] = b.key
+                nexts.setdefault(before, {})[uci] = b.key
             keys = b.keys
             for k in keys[1:]:
-                self.count[k] = self.count.get(k, 0) + 1
-            self.named.setdefault(b.key, (eco, name, pgn))
+                count[k] = count.get(k, 0) + 1
+            named.setdefault(b.key, (eco, name, pgn))
         while path:
             b.pop()
             path.pop()
-        self.card_at = {}
         for family, card in self.ideas.items():
             for line in card['moves']:
                 for uci in line.split():
                     b.push(find_move(b, uci))
-                self.card_at[b.key] = family
+                card_at[b.key] = family
                 while b.history:
                     b.pop()
+        self.nexts, self.count, self.card_at = nexts, count, card_at
+        self.named = named
 
     def card(self, board):
         """지나온 국면 중 가장 최근 카드 → (계열 이름, 카드) 또는 (None, None)"""

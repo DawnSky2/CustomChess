@@ -50,16 +50,6 @@ class PieceType:
     castle_partner: bool = False
     promote_to: list = field(default_factory=list)
 
-    def describe(self):
-        """움직임 설명 문장"""
-        parts = []
-        for p in self.patterns:
-            how = '뛰기' if p.kind == 'leap' else ('미끄러지기' if p.range >= 8 else f'최대 {p.range}칸 미끄러지기')
-            what = {'both': '', 'move': ' (이동만)', 'capture': ' (잡을 때만)'}[p.mode]
-            when = ' (처음에만)' if p.first else ''
-            parts.append(f'({p.dx},{p.dy}) {how}{what}{when}')
-        return f'{self.name}: ' + ', '.join(dict.fromkeys(parts))
-
 
 def expand(vectors, sym):
     """대칭으로 방향 늘리기"""

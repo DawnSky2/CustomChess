@@ -1,42 +1,17 @@
 """
-coach.py — 강사 봇: 질문 종류를 구분하고 엔진/오프닝 데이터로 답한다.
-
-질문 종류: why(방금 둔 수 평가), hint(추천 수), threat(상대의 노림수), opening(오프닝 설명),
-          piece(기물 움직임과 가치), values(기물 가치 목록), help(질문 예시)
+coach.py — 설명봇: 엔진/오프닝 데이터로 수 평가와 질문 버튼(왜?, 최적의 수, 오프닝)의 답을 만든다.
 """
 from chess_tutor.engine import Engine
 from chess_tutor.explain import Explainer, reason_text, template
 from chess_tutor.opening import find_move, get_book, opening_text
 
-HELP = ('이렇게 물어보세요: "왜?" (방금 둔 수 평가) · "힌트" (지금 좋은 수) · "위협?" (상대가 노리는 것) · '
-        '"무슨 오프닝이야?" · "나이트는 어떻게 움직여?" · "기물 가치"')
-
-
 class Coach:
     def __init__(self, types, settings):
-        self.types = types
         self.bot = Engine(types, depth=settings['bot_depth'], time_limit=settings['bot_time'])
         self.engine = Engine(types, depth=settings['tutor_depth'], time_limit=settings['tutor_time'])
         self.explainer = Explainer(self.engine)
         self.book = get_book()
         self.last_facts = None
-
-    # -- 질문 구분 ---------------------------------------------------------------
-    def intent(self, q):
-        q = q.replace(' ', '')
-        if any(w in q for w in ('오프닝', '정석', '오프닝이름')):
-            return 'opening'
-        if any(w in q for w in ('힌트', '추천', '뭐둬', '뭘둬', '좋은수', '어디둬', '최선')):
-            return 'hint'
-        if any(w in q for w in ('위협', '노려', '노리', '위험')):
-            return 'threat'
-        if any(t.name in q for t in self.types.values()) and any(w in q for w in ('어떻게', '움직', '뭐야', '무엇', '설명')):
-            return 'piece'
-        if any(w in q for w in ('가치', '점수')):
-            return 'values'
-        if any(w in q for w in ('왜', '이유', '설명', '어때', '평가', '실수')):
-            return 'why'
-        return 'help'
 
     # -- 답하기 -----------------------------------------------------------------
     def explain_move(self, before, move):
@@ -96,50 +71,34 @@ class Coach:
                 best = {'name': name, 'moves': [first] + (rest['moves'] if rest else []), 'score': round(score, 2)}
         return best
 
-    def ask(self, question, board):
-        """질문에 답한다 → 문장"""
-        kind = self.intent(question)
-        if kind == 'why':
-            if not self.last_facts:
-                return '아직 평가할 수가 없어요. 먼저 한 수 둬 보세요.'
-            return template(self.last_facts)
-        if kind == 'hint':
-            m, best, line = self.engine.best_move(board)
-            if m is None:
-                return '둘 수 있는 수가 없어요.'
-            line = line[1:]
-            note = ''
-            for uci, name in self.book.book_moves(board):  # 손해 1점 미만인 오프닝 데이터의 수를 우선
-                bm = find_move(board, uci)
-                score, bline = (best, line) if bm == m else self.engine.score_move(board, bm)
-                if best - score < 1.0:
-                    m, line = bm, bline
-                    note = f'오프닝 데이터에서 이어지는 줄이 가장 많은 수예요{" (" + name + ")" if name else ""}.'
-                    break
-            reasons = self.explainer.line_reasons(board, m, line, board.turn)[0]
-            if note:
-                reasons = [{'type': 'book', 'text': note}] + reasons
-            return f'추천 수: {board.move_text(m)}\n' + '\n'.join('· ' + reason_text(r) for r in reasons)
-        if kind == 'opening':
-            facts = self.book.identify(board)
-            return opening_text(facts)
-        if kind == 'threat':
-            facts = self.explainer.threats(board)
-            if not facts:
-                return '상대는 지금 둘 수 있는 수가 없어요.'
-            return (f'상대({facts["side"]})가 지금 둔다면 {facts["move"]}을(를) 노려요.\n'
-                    + '\n'.join('· ' + reason_text(r) for r in facts['reasons']))
-        if kind == 'piece':
-            t = next(t for t in sorted(self.types.values(), key=lambda t: -len(t.name)) if t.name in question)
-            v = self.engine.values[t.letter]
-            value = '킹이라서 잡히면 져요' if t.royal else f'가치 약 {v:.1f}점 (기대 기동력 {self.engine.mobility[t.letter]:.1f}칸)'
-            return f'{t.describe()} — {value}'
-        if kind == 'values':
-            vals = sorted(((t.name, self.engine.values[k]) for k, t in self.types.items() if not t.royal), key=lambda x: -x[1])
-            a, b, p = self.engine.line
-            return ('기물 가치 (판이 붐빈 정도 p={:.2f}에서의 기대 기동력 × {:.2f} {:+.2f}):\n'.format(p, a, b)
-                    + ', '.join(f'{n} {v:.1f}' for n, v in vals))
-        return HELP
+    def why_text(self):
+        """[왜 좋은/안 좋은 수야?] 방금 평가한 수의 설명"""
+        if not self.last_facts:
+            return '아직 평가할 수가 없어요. 먼저 한 수 둬 보세요.'
+        return template(self.last_facts)
+
+    def best_text(self, board):
+        """[현 상황에서 최적의 수는 뭐야?] 엔진의 최선의 수 (오프닝 단계면 손해 1점 미만인 데이터의 수 우선)와 이유"""
+        m, best, line = self.engine.best_move(board)
+        if m is None:
+            return '둘 수 있는 수가 없어요.'
+        line = line[1:]
+        note = ''
+        for uci, name in self.book.book_moves(board):
+            bm = find_move(board, uci)
+            score, bline = (best, line) if bm == m else self.engine.score_move(board, bm)
+            if best - score < 1.0:
+                m, line = bm, bline
+                note = f'오프닝 데이터에서 이어지는 줄이 가장 많은 수예요{" (" + name + ")" if name else ""}.'
+                break
+        reasons = self.explainer.line_reasons(board, m, line, board.turn)[0]
+        if note:
+            reasons = [{'type': 'book', 'text': note}] + reasons
+        return f'추천 수: {board.move_text(m)}\n' + '\n'.join('· ' + reason_text(r) for r in reasons)
+
+    def opening_answer(self, board):
+        """[OOO에 대해서 설명해줘] 지금 오프닝의 이름·대표 수순·아이디어"""
+        return opening_text(self.book.identify(board))
 
     def bot_move(self, board):
         return self.bot.best_move(board)[0]

@@ -1,5 +1,5 @@
 """
-maker.py — 커스텀 기물 만들기 (화면과 분리된 부분: 클릭 규칙, 저장/불러오기)
+maker.py — 커스텀 기물 제작 (화면과 분리된 부분: 클릭 규칙, 저장/불러오기)
 
 판 가운데(d4)에 새 기물을 두고, 갈 수 있는 칸을 클릭으로 정한다.
     1번 클릭 : 그 칸으로 뛰기 (leap, 가로막혀도 됨)
@@ -101,18 +101,8 @@ def standard_rows():
     return list(load_variant('standard')['rows'])
 
 
-def can_place(y):
-    """y(0 = 1번째 줄)에 놓을 수 있는지와 그 줄의 색: 백은 1~2줄, 흑은 7~8줄"""
-    if y in (0, 1):
-        return 'w'
-    if y in (6, 7):
-        return 'b'
-    return None
-
-
-def set_square(rows, x, y, kind):
-    """rows(위 = 8번째 줄)의 (x, y) 칸에 kind(대문자 글자, 없으면 None)를 놓은 새 rows"""
-    color = can_place(y)
+def set_square(rows, x, y, kind, color):
+    """rows(위 = 8번째 줄)의 (x, y) 칸에 color('w'/'b') 쪽 kind(대문자 글자, None이면 빈칸)를 놓은 새 rows"""
     ch = '.' if kind is None else (kind if color == 'w' else kind.lower())
     rows = list(rows)
     r = 7 - y
@@ -132,6 +122,9 @@ def layout_problem(rows, types):
                     if c != '.' and (c.isupper() == (color == 'w')) and types[c.upper()].royal)
         if kings != 1:
             return f'{side} 킹이 정확히 하나 있어야 해요 (지금 {kings}개).'
+    for r, side, rank in ((0, '백', 8), (7, '흑', 1)):          # 승진 줄의 폰은 움직일 수 없음
+        if any(c != '.' and (c.isupper() == (side == '백')) and types[c.upper()].pawn for c in rows[r]):
+            return f'{side} 폰은 {rank}번째 줄(승진 줄)에 놓을 수 없어요.'
     b = Board({'name': '내 배치', 'rows': rows}, types)
     for color, side in (('w', '백'), ('b', '흑')):
         if b.in_check(color):

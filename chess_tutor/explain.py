@@ -3,11 +3,12 @@ explain.py — 엔진의 최선의 수·둔 수와 각 수순을 판에 두어 �
 
 facts
     side, move, verdict, loss, depth : 누가 어떤 수, 평가, 최선보다 잃은 점수, 계산 깊이
+    score                            : 둔 수 뒤 국면의 엔진 점수 (둔 쪽 기준)
     best, best_is_played             : 엔진의 최선의 수
     reasons / best_reasons           : 둔 수 / 최선의 수의 이유 [{type, ...}]
     line                             : 둔 수 뒤 예상 수순
     before_after                     : 움직인 기물이 공격하는 칸 수 (전 → 후)와 새로 노리는 상대 기물
-    plan                             : [설명]에 쓰는 안내 [{type: next_move / undeveloped / plan_castle, ...}]
+    plan                             : [설명]에 쓰는 다음 수 안내 [{type: next_move, ...}]
     (coach.py가 붙임) book, opening, opening_line, opening_idea : 오프닝 데이터 평가, 오프닝 이름, 오프닝 수순, 아이디어 카드
 
 reason 종류
@@ -31,7 +32,7 @@ reason 종류
     activity         : 내 기물들이 공격하는 칸 수가 바뀐다 (before, after)
     opens_line       : 다른 내 기물의 길이 열린다 (piece, square, before, after)
 """
-from chess_tutor.board import Z_EP, Z_TURN, other, sq_name
+from chess_tutor.board import other, sq_name
 from chess_tutor.engine import MATE, mate_in, side_name
 from chess_tutor.korean import has_batchim, j, j_ro
 
@@ -261,7 +262,7 @@ class Explainer:
 
         depth = self.engine.reached
         facts = {'side': side_name(color), 'move': b.move_text(m), 'verdict': key, 'verdict_text': text, 'depth': depth,
-                 'loss': round(loss, 2), 'best': b.move_text(best_m), 'best_is_played': m == best_m,
+                 'loss': round(loss, 2), 'score': round(played_s, 2), 'best': b.move_text(best_m), 'best_is_played': m == best_m,
                  'reasons': reasons, 'line': line, 'best_reasons': [], 'best_line': []}
         if m != best_m and loss >= CLOSE:
             br, bl = self.line_reasons(b, best_m, best_line, color)
@@ -289,7 +290,7 @@ class Explainer:
                 'before': len(before), 'after': len(after), 'targets': targets[:3]}
 
     def plan(self, b, m, line, color):
-        """다음 계획: 엔진 예상 수순의 내 다음 수, 아직 안 나온 기물, 캐슬링 (판 b는 바뀌지 않음)"""
+        """다음 계획: 엔진 예상 수순에서 상대 응수 다음 내 수와 그 목적 (판 b는 바뀌지 않음)"""
         out = []
         nb = b.copy()
         nb.push(m)
@@ -306,32 +307,7 @@ class Explainer:
             out.append({'type': 'next_move', 'reply': text, 'move': nb.move_text(mine),
                         'reasons': [r for r in why if r['type'] != 'activity'][:2]})
             nb.pop()
-        if len(nb.history) < 40:                         # 오프닝~초반 중반
-            back = 0 if color == 'w' else 7
-            idle = [f'{sq_name(s)}의 {nb.piece_name(s)}' for s in sorted(nb.where[color])
-                    if nb.sq[s].kind in self.engine.minor and not nb.sq[s].moved and s // 8 == back]
-            if idle:
-                out.append({'type': 'undeveloped', 'pieces': idle})
-            kings = [s for s in nb.where[color] if nb.types[nb.sq[s].kind].castle and not nb.sq[s].moved]
-            partners = [s for s in nb.where[color] if nb.types[nb.sq[s].kind].castle_partner and not nb.sq[s].moved]
-            if kings and partners and not nb.in_check():
-                out.append({'type': 'plan_castle'})
         return out
-
-    def threats(self, b):
-        """지금 상대가 둘 차례라면 무엇을 노리는지 (상대의 최선의 수와 그 이유)"""
-        nb = b.copy()                                    # 차례만 넘긴 국면 (해시도 맞춤)
-        if nb.ep_capturable():
-            nb.key ^= Z_EP[nb.ep]
-        nb.ep = nb.ep_victim = None
-        nb.turn = other(b.turn)
-        nb.key ^= Z_TURN
-        nb.keys[-1] = nb.key
-        if not nb.legal_moves():
-            return None
-        m, s, line = self.engine.best_move(nb, depth=2)
-        reasons, text = self.line_reasons(nb, m, line[1:], nb.turn)
-        return {'side': side_name(nb.turn), 'move': nb.move_text(m), 'reasons': reasons, 'line': text}
 
 
 # -- 기본 문장 -------------------------------------------------------------------
@@ -400,11 +376,15 @@ def plan_text(p):
     if p['type'] == 'next_move':
         why = ' — ' + ' '.join(reason_text(r) for r in p['reasons']) if p['reasons'] else ''
         return f'상대가 {j_ro(p["reply"])} 받으면 다음 수는 {p["move"]}{why}'
-    if p['type'] == 'undeveloped':
-        return '아직 나오지 않은 기물: ' + ', '.join(p['pieces']) + ' (전개할 차례를 생각해 보세요)'
-    if p['type'] == 'plan_castle':
-        return '킹이 아직 처음 자리에 있어요. 캐슬링으로 킹을 안전하게 하는 것도 생각해 보세요.'
     return ''
+
+
+def score_text(facts):
+    """둔 쪽 기준 엔진 점수: +0.35 / -1.20 / #3 (3수 뒤 체크메이트) / -#2"""
+    score = facts['score']
+    if abs(score) >= MATE - 100:
+        return ('#' if score > 0 else '-#') + str(mate_in(score))
+    return f'{score:+.2f}'
 
 
 def sequence(label, moves):

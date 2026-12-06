@@ -85,8 +85,7 @@ def identify(book):
 def coach_answers(book):
     coach = Coach(load_pieces(custom=False), DEFAULTS)
     b = play('e2e4 e7e5 g1f3 b8c6')
-    check('intent', coach.intent('지금 무슨 오프닝이야?') == 'opening' and coach.intent('이 오프닝 왜 좋아?') == 'opening')
-    text = coach.ask('무슨 오프닝이야?', b)
+    text = coach.opening_answer(b)
     check('opening answer', text.startswith("지금 오프닝: King's Knight Opening") and 'Bc4 (Italian Game)' in text, text.split('\n')[0])
     m = find_move(b, 'f1c4')
     coach.explain_move(b, m)
@@ -99,7 +98,7 @@ def coach_answers(book):
     check('no engine next-move plan inside the book', not any(p['type'] == 'next_move' for p in coach.last_facts['plan']))
     # 오프닝 단계에서는 오프닝 데이터의 수를 추천
     b = play('e2e4 e7e5')
-    check('hint after 1.e4 e5 is a book move (Nf3)', '추천 수: Nf3' in coach.ask('힌트', b))
+    check('hint after 1.e4 e5 is a book move (Nf3)', '추천 수: Nf3' in coach.best_text(b))
     text = coach.explain_move(b, find_move(b, 'g1f3'))
     check('2.Nf3 is a known opening move, no "better move"', '오프닝 데이터에 있는 수' in text and '더 좋은 수' not in text)
     text = coach.explain_move(b, find_move(b, 'a2a4'))
