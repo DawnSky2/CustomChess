@@ -61,7 +61,7 @@ def main(out='.'):
     placement(app, screen, out)
     pvp(app, screen, out)
     play_black(app, screen, out)
-    palette_scroll(app, screen, out)
+    pieces_scroll(app, screen, out)
     print('ok')
 
 
@@ -207,8 +207,6 @@ def placement(app, screen, out):
     press(app, 'toggle_bot_menu')
     app.click((5, 5))                           # 메뉴 밖을 누르면 닫힘
     assert not app.bot_menu and app.place_sel == {(2, 1), (3, 1)}
-    _, track, thumb, top = app.bars['palette']
-    assert top == 0 and thumb.h == track.h       # 넘치지 않으면 손잡이가 꽉 참
     n = next(r for r, k in app.palette_cells if k == 'N')
     app.right_click(n.center)                   # 우클릭: 행마 미리보기
     assert app.preview[:2] == ('N', 'w')
@@ -348,37 +346,35 @@ def play_black(app, screen, out):
     print('play black: ok')
 
 
-def palette_scroll(app, screen, out):
-    """커스텀 기물이 많아 기물 선택 칸을 넘치면 스크롤 바 손잡이가 짧아지고 휠·끌기로 움직임"""
-    specs = {letter: {'name': f'C{i + 1}', 'moves': [{'leap': [[1, 2]]}]}
+def pieces_scroll(app, screen, out):
+    """만든 기물이 많아 제작 화면 목록을 넘치면 스크롤 바 손잡이가 짧아지고 휠·끌기로 움직임 (배치 화면엔 스크롤 없음)"""
+    specs = {letter: {'name': f'C{i + 1}', 'moves': [{'leap': [[1, 2]], 'sym': 'none'}]}
              for i, letter in enumerate(maker.LETTERS)}
     maker.save_custom(specs)
     press(app, 'open_maker')
-    press(app, 'open_place')
     app.draw()
-    small = pygame.Rect(app.bars['palette'][0].x, app.bars['palette'][0].y, app.bars['palette'][0].w, 200)
-
-    def redraw():                                         # 작은 창을 흉내: 보이는 영역을 200px로
-        app.buttons = []
-        app.draw_palette(small)
-
-    redraw()
-    view, track, thumb, top = app.bars['palette']
+    view, track, thumb, top = app.bars['pieces']
     assert top > 0 and thumb.h < track.h, (top, thumb, track)
     app.mouse = view.center
     app.handle(pygame.event.Event(pygame.MOUSEWHEEL, x=0, y=-1, flipped=False))
-    redraw()
-    assert app.scrolls['palette'] == 40
-    _, _, thumb, _ = app.bars['palette']
+    app.draw()
+    assert app.scrolls['pieces'] == 40
+    _, _, thumb, _ = app.bars['pieces']
     app.thumb_press(thumb.center)                         # 손잡이 끌기
     app.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=(thumb.centerx, thumb.centery + 1000), rel=(0, 0), buttons=(1, 0, 0)))
     app.handle(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=(0, 0), button=1))
-    redraw()
-    assert app.scrolls['palette'] == top and app.drag is None
-    last = max(app.palette_cells, key=lambda c: (c[0].y, c[0].x))[1]
-    assert app.place_types[last].name == f'C{len(specs)}'     # 맨 아래 기물이 보임
-    pygame.image.save(screen, os.path.join(out, 'gui_palette_scroll.png'))
-    print('palette scroll: ok')
+    app.draw()
+    assert app.scrolls['pieces'] == top and app.drag is None
+    cards = [r for r, a in app.buttons if getattr(a, '__name__', '') == '<lambda>' and r.w > 200]
+    last = max(cards, key=lambda r: r.y)
+    app.click(last.center)                                # 맨 아래 기물을 눌러 수정
+    assert app.editing[1] == f'C{len(specs)}', app.editing
+    pygame.image.save(screen, os.path.join(out, 'gui_pieces_scroll.png'))
+    press(app, 'open_place')
+    app.draw()
+    assert 'pieces' not in app.bars and len(app.palette_cells) == 6 + len(specs)
+    assert all(r.bottom <= gui.H for r, _ in app.palette_cells)      # 기물 26개가 스크롤 없이 다 보임
+    print('pieces scroll: ok')
 
 
 if __name__ == '__main__':

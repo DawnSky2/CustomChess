@@ -116,7 +116,7 @@ class App:
         self.preview = None                # 우클릭한 기물의 행마 미리보기 (글자, 색, 위치, 기물 종류표)
         self.palette_color = 'w'           # 배치 화면 기물 선택 칸의 색
         self.palette_cells = []            # 기물 선택 칸에 보이는 (영역, 글자) — 그릴 때 계산
-        self.scrolls = {'palette': 0, 'chat': 0}   # 스크롤 위치 (위에서부터 픽셀)
+        self.scrolls = {'pieces': 0, 'chat': 0}    # 스크롤 위치 (위에서부터 픽셀): 만든 기물 목록, 채팅
         self.bars = {}                     # 이름 → (보이는 영역, 스크롤 줄, 손잡이, 최대 스크롤) — 그릴 때 계산
         self.drag = None                   # 손잡이를 끄는 중이면 (이름, 시작 마우스 y, 시작 스크롤)
         self.chat_stick = True             # 채팅이 맨 아래(최신)를 따라가는지
@@ -790,8 +790,12 @@ class App:
             self.maker_msg = '갈 수 있는 칸을 하나 이상 정해 주세요.'
             return
         letter, name = self.editing
+        new = letter not in self.specs
         self.specs[letter] = self.draft.spec(name)
         save_custom(self.specs)
+        if new:                                          # 새 기물이 목록에서 보이게 스크롤
+            order = sorted(self.specs, key=lambda k: int(self.specs[k]['name'][1:]))
+            self.scrolls['pieces'] = order.index(letter) * 40
         self.changed = True
         self.maker_msg = f'{name} 저장했어요.'
 
@@ -873,18 +877,23 @@ class App:
         box = pygame.Rect(x0, y, w, H - y - 76)
         pygame.draw.rect(s, LIST_BOX, box, border_radius=8)
         s.blit(self.text(self.f, '지금까지 만든 기물 (클릭해서 수정)', SUB), (x0 + 12, y + 10))
-        y += 42
+        view = pygame.Rect(x0 + 10, y + 42, w - 20 - 14, box.bottom - 10 - (y + 42))
         if not self.specs:
             t = self.text(self.f, '저장된 기물이 없어요', EMPTY_TEXT)
-            s.blit(t, t.get_rect(center=(box.centerx, (y + box.bottom) // 2)))
-        for letter, spec in sorted(self.specs.items(), key=lambda kv: int(kv[1]['name'][1:])):
-            if y > box.bottom - 40:
-                break
+            s.blit(t, t.get_rect(center=view.center))
+        pieces = sorted(self.specs.items(), key=lambda kv: int(kv[1]['name'][1:]))
+        scroll = self.scrollbar('pieces', view, len(pieces) * 40 - 6, (44, 48, 62), (96, 104, 128))
+        s.set_clip(view)
+        for i, (letter, spec) in enumerate(pieces):
+            y = i * 40                                       # 목록 안에서의 위치
             cy = self.list_y.get(letter, y)                  # 위 칸이 지워지면 한 칸씩 부드럽게 올라감
             cy = y if abs(cy - y) < 1 else cy + (y - cy) * 0.3
             self.list_y[letter] = cy
-            r = pygame.Rect(x0 + 10, round(cy), w - 20, 34)
-            h = self.ease(('card', letter), r.collidepoint(self.mouse))
+            r = pygame.Rect(view.x, view.y + round(cy) - scroll, view.w, 34)
+            seen = r.clip(view)
+            if not seen.h:
+                continue
+            h = self.ease(('card', letter), seen.collidepoint(self.mouse))
             base = CARD_SEL if self.editing and self.editing[0] == letter else CARD
             pygame.draw.rect(s, lighten(base, 0.14 * h), r.inflate(round(10 * h), round(4 * h)), border_radius=6)
             d = Draft.from_spec(spec)
@@ -892,8 +901,8 @@ class App:
             s.blit(name, (r.x + 12, r.y + 5))
             info = f'뛰기 {len(d.leaps)}칸 · 미끄러지기 {len(d.slides)}방향'
             s.blit(self.text(self.f, info, TEXT), (r.x + 12 + name.get_width() + 14, r.y + 5))
-            self.buttons.append((r, lambda k=letter: self.edit(k)))
-            y += 40
+            self.buttons.append((seen, lambda k=letter: self.edit(k)))
+        s.set_clip(None)
 
     # -- 배치 -------------------------------------------------------------------
     def open_place(self):
@@ -905,7 +914,6 @@ class App:
         self.place_msg = ''
         self.bot_menu = False
         self.preview = None
-        self.scrolls['palette'] = 0
         self.mode = 'place'
 
     def back_to_maker(self):
@@ -1003,7 +1011,7 @@ class App:
                     colors=((240, 240, 240), (20, 20, 20)) if white else ((20, 20, 20), (240, 240, 240)))
         by += 52
         lines = wrap(self.place_msg, self.f, bw) if self.place_msg else []
-        view = pygame.Rect(bx, by, bw - 18, box.bottom - 14 - by - (24 * len(lines) + 6 if lines else 0))
+        view = pygame.Rect(bx, by, bw, box.bottom - 14 - by - (24 * len(lines) + 6 if lines else 0))
         self.draw_palette(view)
         ty = view.bottom + 6
         for ln in lines:
@@ -1020,28 +1028,20 @@ class App:
         self.palette_color = 'b' if self.palette_color == 'w' else 'w'
 
     def draw_palette(self, view):
-        """기물 선택 칸: view 안에서만 그리고, 넘치면 오른쪽 스크롤 바로 움직임"""
+        """기물 선택 칸 (표준 6개 + 커스텀 최대 20개라 스크롤 없이 다 들어감)"""
         s = self.screen
         kinds = self.place_kinds()
         cell = 64
         per_row = max(1, (view.w + 6) // cell)
-        content = (len(kinds) + per_row - 1) // per_row * cell
-        scroll = self.scrollbar('palette', view, content, (190, 158, 112), PLACE_EDGE)
-        s.set_clip(view)
         self.palette_cells = []
         for i, k in enumerate(kinds):
-            r = pygame.Rect(view.x + (i % per_row) * cell, view.y + (i // per_row) * cell - scroll,
-                            cell - 6, cell - 6)
-            seen = r.clip(view)
-            if not seen.h:
-                continue
-            h = self.ease(('palette', k), seen.collidepoint(self.mouse))
+            r = pygame.Rect(view.x + (i % per_row) * cell, view.y + (i // per_row) * cell, cell - 6, cell - 6)
+            h = self.ease(('palette', k), r.collidepoint(self.mouse))
             base = (243, 232, 210) if self.palette_color == 'w' else (110, 80, 55)
             pygame.draw.rect(s, lighten(base, 0.3 * h), r.inflate(round(6 * h), round(6 * h)), border_radius=6)
             self.draw_piece(Piece(self.palette_color, k, False), r, self.place_types)
-            self.buttons.append((seen, lambda k=k: self.put(k, self.palette_color)))
-            self.palette_cells.append((seen, k))
-        s.set_clip(None)
+            self.buttons.append((r, lambda k=k: self.put(k, self.palette_color)))
+            self.palette_cells.append((r, k))
 
     def thumb_press(self, pos):
         """스크롤 바를 누르면: 손잡이는 끌기 시작, 빈 곳은 한 화면씩 이동 (처리했으면 True)"""
